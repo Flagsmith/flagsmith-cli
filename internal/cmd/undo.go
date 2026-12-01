@@ -17,32 +17,62 @@ import (
 // when the previous state can't be restated as a command — an unset value, or
 // re-weighted variants — so that no hint is better than a wrong one.
 func undoFlagMutation(cmd *cobra.Command, name string, segmentID int, before *api.FeatureState, prevPriority int, m flagMutation) (string, bool) {
-	scope := scopeArgs(cmd, segmentID)
+	var target []string
+	if segmentID != 0 {
+		target = []string{"--segment", strconv.Itoa(segmentID)}
+	}
+	scope := scopeArgs(cmd, target...)
 	if segmentID != 0 && before == nil {
-		return strings.Join(append([]string{"flagsmith", "flag", "delete", shellQuote(name)}, scope...), " "), true
+		return deleteOverride(name, scope), true
 	}
 	if before == nil || len(m.weights) > 0 {
 		return "", false
 	}
+	var priority *int
+	if m.setPriority && prevPriority != m.priority {
+		priority = &prevPriority
+	}
+	return revertArgs(name, scope, before.Enabled, before.Value, m, priority)
+}
 
+// undoIdentityMutation is undoFlagMutation for an identity override: before is
+// nil when the update creates the override, which is then undone by deleting
+// it. (A core identity created along the way stays; only its override goes.)
+func undoIdentityMutation(cmd *cobra.Command, name, identifier string, before *api.IdentityFeatureState, m flagMutation) (string, bool) {
+	scope := scopeArgs(cmd, "--identifier", shellQuote(identifier))
+	if before == nil {
+		return deleteOverride(name, scope), true
+	}
+	return revertArgs(name, scope, before.Enabled, before.Value, m, nil)
+}
+
+func deleteOverride(name string, scope []string) string {
+	return strings.Join(append([]string{"flagsmith", "flag", "delete", shellQuote(name)}, scope...), " ")
+}
+
+// revertArgs builds the `flag update` that puts back what m changed: the
+// enabled state, the value and the priority (nil when unchanged). Properties m
+// sets to what they already were are left out; if nothing is left, there is
+// nothing to undo.
+func revertArgs(name string, scope []string, enabled bool, value any, m flagMutation, priority *int) (string, bool) {
 	args := []string{"flagsmith", "flag", "update", shellQuote(name)}
 	args = append(args, scope...)
-	if (m.enable || m.disable) && before.Enabled != m.enable {
-		if before.Enabled {
+	if (m.enable || m.disable) && enabled != m.enable {
+		if enabled {
 			args = append(args, "--enable")
 		} else {
 			args = append(args, "--disable")
 		}
 	}
-	if m.setValue {
-		value, ok := valueArgs(before.Value)
+	if m.setValue && !sameAsRequested(value) {
+		restore, ok := valueArgs(value)
 		if !ok {
 			return "", false
 		}
-		args = append(args, value...)
+		args = append(args, restore...)
 	}
-	if m.setPriority && prevPriority != m.priority {
-		args = append(args, "--priority", strconv.Itoa(prevPriority))
+	if priority != nil {
+		args = append(args, "--priority", strconv.Itoa(*priority))
 	}
 	if len(args) == 4+len(scope) {
 		return "", false // nothing changed that needs reverting
@@ -50,19 +80,34 @@ func undoFlagMutation(cmd *cobra.Command, name string, segmentID int, before *ap
 	return strings.Join(args, " "), true
 }
 
-// scopeArgs repeats the targeting the user gave explicitly, so the undo command
-// hits the same project, environment and override from any directory.
-func scopeArgs(cmd *cobra.Command, segmentID int) []string {
+// sameAsRequested reports whether the stored value v already equals the
+// --value (and --type) being written, compared as the arguments that would
+// restore it.
+func sameAsRequested(v any) bool {
+	fv, err := inferFeatureValue(flagValueFlag, flagTypeFlag)
+	if err != nil {
+		return false
+	}
+	requested, err := nativeScalar(fv)
+	if err != nil {
+		return false
+	}
+	have, okHave := valueArgs(v)
+	want, okWant := valueArgs(requested)
+	return okHave && okWant && strings.Join(have, " ") == strings.Join(want, " ")
+}
+
+// scopeArgs repeats the context the user gave explicitly — API host,
+// organisation, project, environment — followed by target (the override), so
+// the undo command hits the same flag from any directory.
+func scopeArgs(cmd *cobra.Command, target ...string) []string {
 	var args []string
-	for _, name := range []string{"project", "environment"} {
+	for _, name := range []string{"api-url", "organisation", "project", "environment"} {
 		if f := cmd.Flags().Lookup(name); f != nil && f.Changed {
 			args = append(args, "--"+name, shellQuote(f.Value.String()))
 		}
 	}
-	if segmentID != 0 {
-		args = append(args, "--segment", strconv.Itoa(segmentID))
-	}
-	return args
+	return append(args, target...)
 }
 
 // valueArgs restates a stored flag value as --value (and --type when inference
