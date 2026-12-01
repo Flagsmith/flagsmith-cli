@@ -155,6 +155,10 @@ func runIdentityUpdate(cmd *cobra.Command, cred *activeCredential, env api.Envir
 		return err
 	}
 
+	// Worked out from the state before the write, printed once it succeeds.
+	undo, undoOK := undoIdentityMutation(cmd, feature.Name, identifier, current,
+		flagMutation{enable: enable, disable: disable, setValue: setValue})
+
 	if edge {
 		err = cred.client().SetEdgeIdentityOverride(cmd.Context(), env.APIKey, identifier, feature.ID, enabled, value)
 	} else {
@@ -183,6 +187,7 @@ func runIdentityUpdate(cmd *cobra.Command, cred *activeCredential, env api.Envir
 	if disable {
 		output.Success(errOut, "Disabled %s for %s", feature.Name, scope)
 	}
+	printUndo(cmd, undo, undoOK)
 
 	// The written override is fully known — both enabled and value were chosen
 	// locally — so the detail renders without re-reading it.
