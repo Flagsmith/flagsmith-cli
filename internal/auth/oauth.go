@@ -67,7 +67,7 @@ func (md *Metadata) validate(apiURL string) error {
 		return err
 	}
 	if !sameURL(issuer, want) {
-		return fmt.Errorf("authorization server metadata is for %s, not %s — use the instance's canonical API URL", md.Issuer, apiURL)
+		return fmt.Errorf("%w: metadata is for %s, not %s — use the instance's canonical API URL", ErrIssuerMismatch, md.Issuer, apiURL)
 	}
 	if err := validCredentialEndpoint("token", md.TokenEndpoint, issuer); err != nil {
 		return err
@@ -130,6 +130,9 @@ func secureScheme(u *url.URL) bool {
 // ErrNoDiscovery reports that an instance serves no authorization server
 // metadata: a Flagsmith predating the OAuth login, or not a Flagsmith API.
 var ErrNoDiscovery = errors.New("no authorization server metadata")
+
+// ErrIssuerMismatch reports discovery metadata for a different API URL.
+var ErrIssuerMismatch = errors.New("authorization server issuer mismatch")
 
 func Discover(ctx context.Context, httpClient *http.Client, apiURL string) (*Metadata, error) {
 	u := strings.TrimRight(apiURL, "/") + "/.well-known/oauth-authorization-server"
