@@ -8642,6 +8642,7 @@ func TestUnscopedCredentialIsReportedAsIgnored(t *testing.T) {
 }
 
 func TestLoginIssuerMismatch(t *testing.T) {
+	// Given
 	isolateStorage(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/.well-known/oauth-authorization-server" {
@@ -8653,8 +8654,10 @@ func TestLoginIssuerMismatch(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
+	// When
 	out, err := run("", "login", "--api-url", srv.URL, "--no-browser")
 
+	// Then
 	if err == nil {
 		t.Fatal("login accepted metadata for a different issuer")
 	}
