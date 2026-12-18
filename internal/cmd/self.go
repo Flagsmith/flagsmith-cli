@@ -13,6 +13,7 @@ import (
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/httpx"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/output"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/telemetry"
 )
 
 // selfFlagOverrides is --self-flag: overrides for the CLI's own feature flags.
@@ -37,8 +38,10 @@ func noteOrganisation(id int) {
 // defaults.
 func startFeatureFlags(cmd *cobra.Command) {
 	errOut := cmd.ErrOrStderr()
-	refresh := cmd == selfFlagRefreshCmd
-	quiet := refresh && selfFlagBackground
+	// Background processes don't spawn refreshes of their own, and have no one
+	// to warn or notify.
+	quiet := backgroundCommand(cmd)
+	refresh := cmd == selfFlagRefreshCmd || quiet
 
 	settings, err := featureflags.LoadSettings(os.Getenv)
 	if err != nil {
@@ -73,12 +76,16 @@ spirit of GODEBUG:
 
 flagsmith self flag list shows every flag the CLI knows.
 
+The CLI's usage telemetry is sent the same way, in the background:
+flagsmith self telemetry inspect prints the events queued to send.
+
 Configuration:
 
-    FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags
+    FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags or send telemetry
     FLAGSMITH_ON_FLAGSMITH_SDK_API_URL      the SDK API to fetch flags from
-    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the client-side key to fetch flags with
-    DO_NOT_TRACK                            1 to never fetch flags`
+    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the client-side key to fetch flags and send telemetry with
+    FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL   the events API to send telemetry to
+    DO_NOT_TRACK                            1 to never fetch flags or send telemetry`
 
 var selfCmd = &cobra.Command{
 	Use:   "self",
@@ -88,7 +95,7 @@ var selfCmd = &cobra.Command{
 
 var selfConfigCmd = &cobra.Command{
 	Use:     "config",
-	Short:   "Show how the CLI evaluates its own feature flags",
+	Short:   "Show how the CLI evaluates its own feature flags and sends telemetry",
 	Example: "  flagsmith self config",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -107,11 +114,13 @@ var selfConfigCmd = &cobra.Command{
 		data := struct {
 			InstallationID resolved `json:"installationId"`
 			SDKAPIURL      resolved `json:"sdkApiUrl"`
+			EventsAPIURL   resolved `json:"eventsApiUrl"`
 			EnvironmentKey resolved `json:"environmentKey"`
 			Enabled        resolved `json:"flagsmithOnFlagsmithEnabled"`
 		}{
 			installation,
 			resolved{Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
+			resolved{Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
 			resolved{Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
 			resolved{Value: settings.Enabled, Source: settings.EnabledSource},
 		}
@@ -123,6 +132,7 @@ var selfConfigCmd = &cobra.Command{
 			return output.Detail(w, []output.Field{
 				{Label: "Installation ID", Value: formatValue(installation), Source: installationSource},
 				{Label: "SDK API", Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
+				{Label: "Events API", Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
 				{Label: "Environment key", Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
 				{Label: "Flagsmith on Flagsmith", Value: enabled, Source: settings.EnabledSource},
 			})
@@ -158,13 +168,17 @@ var selfFlagRefreshCmd = &cobra.Command{
 list the result.
 
 The CLI runs this with --background on its own when the cache is older than an
-hour: silently, at most once every five minutes, and never failing.`,
+hour: silently, at most once every five minutes, and never failing. It then
+sends any queued telemetry too.`,
 	Example: "  flagsmith self flag refresh",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		hc := httpx.New(userAgent())
 		if selfFlagBackground {
 			_ = featureflags.RefreshInBackground(cmd.Context(), hc)
+			// Send queued telemetry too, without lingering: whatever this
+			// process can do in the background, it does in one go.
+			_ = telemetry.SendInBackground(cmd.Context(), telemetrySettings(), httpx.New(userAgent()), 0)
 			return nil
 		}
 		if err := featureflags.Refresh(cmd.Context(), hc); err != nil {

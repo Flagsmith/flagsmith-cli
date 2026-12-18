@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/version"
 )
 
@@ -67,7 +68,7 @@ func ensureInstallationID() (id string, created bool, err error) {
 		id = newUUID()
 		// Windows refuses a rename onto a file another racer is renaming
 		// into place; that racer's ID is then there to read.
-		if err = writeFileAtomic(path, []byte(id+"\n")); err == nil {
+		if err = atomicfile.Write(path, []byte(id+"\n")); err == nil {
 			return id, true, nil
 		}
 	}

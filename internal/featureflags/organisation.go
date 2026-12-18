@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 )
 
 // organisationPath is where the last organisation the CLI worked with is kept.
@@ -31,7 +33,7 @@ func NoteOrganisation(id int) {
 	if err != nil {
 		return
 	}
-	_ = writeFileAtomic(path, []byte(strconv.Itoa(id)+"\n"))
+	_ = atomicfile.Write(path, []byte(strconv.Itoa(id)+"\n"))
 }
 
 // readOrganisation returns the last organisation noted, or 0.
