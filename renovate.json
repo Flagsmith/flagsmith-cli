@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>Flagsmith/renovate-config:security-only"],
+  "extends": ["github>Flagsmith/renovate-config:security-only", "github>Flagsmith/renovate-config:go"],
   "postUpdateOptions": ["gomodUpdateImportPaths", "gomodTidy"],
   "packageRules": [
     {
