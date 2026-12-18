@@ -126,6 +126,8 @@ var rootCmd = &cobra.Command{
 		resetCredentialCache()
 		initPrompts(cmd)
 		startFeatureFlags(cmd)
+		// After the flags it reads, before the first request it draws for.
+		startAnimation(cmd)
 		// Give the command a sane overall deadline so a stuck network call
 		// fails instead of hanging. Long-running commands (browser login) opt
 		// out; cancellation via the parent context still propagates. The parent
@@ -183,6 +185,9 @@ func Root() *cobra.Command {
 
 func Execute() {
 	prepare()
+	// Idempotent, and the last word on a hidden cursor: the explicit calls below
+	// handle the paths that end in os.Exit, this one handles a panic.
+	defer releaseLine()
 	// ExecuteC returns the command that actually ran (or failed to parse), so a
 	// usageError can print the nearest command's usage — not the root's.
 	cmd, err := rootCmd.ExecuteC()
@@ -191,9 +196,14 @@ func Execute() {
 		cancelTimeout = nil
 	}
 	if err == nil {
+		// A command that printed nothing left the last flag standing, and the
+		// cursor with it.
+		releaseLine()
 		return
 	}
-	os.Exit(reportError(cmd, err))
+	code := reportError(cmd, err)
+	releaseLine()
+	os.Exit(code)
 }
 
 // reportError renders an error's hint and, for incorrect-input (exit 2) errors,

@@ -25,6 +25,9 @@ var (
 func sharedHTTPClient() *http.Client {
 	httpClientOnce.Do(func() {
 		httpClientMemo = httpx.New(userAgent())
+		if activeFlag != nil {
+			httpClientMemo.Transport = activeFlag.Wrap(httpClientMemo.Transport)
+		}
 	})
 	return httpClientMemo
 }
