@@ -102,12 +102,17 @@ func TestLoadSettings(t *testing.T) {
 		{
 			name: "DO_NOT_TRACK with an instance of one's own",
 			env:  map[string]string{EnvDoNotTrack: "1", EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/"},
-			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", DefaultEnvironmentKey, "default"},
+			want: Settings{false, "env", "https://flagsmith.acme.com/api/v1/", "env", DefaultEnvironmentKey, "default"},
 		},
 		{
-			name: "explicitly enabled wins over DO_NOT_TRACK",
+			name: "DO_NOT_TRACK wins over explicitly enabled",
 			env:  map[string]string{EnvDoNotTrack: "1", EnvEnabled: "true"},
-			want: Settings{true, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name: "explicitly disabled wins over DO_NOT_TRACK=0",
+			env:  map[string]string{EnvDoNotTrack: "0", EnvEnabled: "false"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
 			name:    "not a boolean",

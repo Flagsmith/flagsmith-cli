@@ -78,8 +78,9 @@ Configuration:
                                             and overrides only
     FLAGSMITH_ON_FLAGSMITH_SDK_API_URL      the SDK API to fetch flags from
     FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the client-side key to fetch flags with
-    DO_NOT_TRACK                            1 disables fetching flags, unless
-                                            FLAGSMITH_ON_FLAGSMITH_SDK_API_URL is set`
+    DO_NOT_TRACK                            1 to never fetch flags, like
+                                            FLAGSMITH_ON_FLAGSMITH_ENABLED=false;
+                                            either one opts out`
 
 var selfCmd = &cobra.Command{
 	Use:   "self",

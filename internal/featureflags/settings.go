@@ -73,16 +73,17 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		s.EnvironmentKeySource = SourceEnv
 	}
 
-	switch v := strings.TrimSpace(getenv(EnvEnabled)); {
-	case v != "":
+	// FLAGSMITH_ON_FLAGSMITH_ENABLED=false and DO_NOT_TRACK are the same kill
+	// switch, wherever flags are fetched from. When both are set, an opt-out
+	// from either wins.
+	if v := strings.TrimSpace(getenv(EnvEnabled)); v != "" {
 		enabled, ok := parseBool(v)
 		if !ok {
 			return s, fmt.Errorf("%s=%q is not a boolean", EnvEnabled, v)
 		}
 		s.Enabled, s.EnabledSource = enabled, SourceEnv
-	case doNotTrack(getenv(EnvDoNotTrack)) && s.SDKAPIURLSource == SourceDefault:
-		// Pointed at an instance of one's own, nothing reaches Flagsmith, so
-		// there is nothing for DO_NOT_TRACK to prevent.
+	}
+	if doNotTrack(getenv(EnvDoNotTrack)) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
 	}
 
