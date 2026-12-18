@@ -61,7 +61,7 @@ func pickCandidate(cmd *cobra.Command, entity, idKind, ref string, candidates []
 		return candidates[0], nil
 	}
 	if !interactive() {
-		return "", usageErrorf("%s %q is ambiguous (%d matches) — use its %s instead", entity, ref, len(candidates), idKind)
+		return "", invalidValueErrorf("%s %q is ambiguous (%d matches) — use its %s instead", entity, ref, len(candidates), idKind)
 	}
 	options := make([]string, len(candidates))
 	for i, c := range candidates {

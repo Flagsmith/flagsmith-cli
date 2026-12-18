@@ -4,13 +4,14 @@ package config
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 )
 
 // FileName is the project config file discovered in the working tree.
@@ -18,7 +19,7 @@ const FileName = "flagsmith.json"
 
 // ErrServerSideKey means the file's `environment` field holds a server-side
 // (ser.) key, which is a secret and must not be committed.
-var ErrServerSideKey = errors.New("`environment` holds a server-side key, which is a secret")
+var ErrServerSideKey = errcode.New("server_side_key", "`environment` holds a server-side key, which is a secret")
 
 // File is the parsed flagsmith.json. Zero values mean "not set".
 type File struct {

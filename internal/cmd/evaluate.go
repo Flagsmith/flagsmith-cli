@@ -145,7 +145,7 @@ func runEvaluate(cmd *cobra.Command, args []string) error {
 		return usageErrorf("--js describes a whole environment — drop %q, or drop --js", args[0])
 	}
 	if evalTestFlag && len(args) != 1 {
-		return usageErrorf("--test checks one flag — name the feature to check")
+		return missingInputErrorf("--test checks one flag — name the feature to check")
 	}
 	traits, err := parseTraits(evalTraitFlags)
 	if err != nil {
@@ -325,7 +325,7 @@ func parseTraits(raw []string) ([]*flagsmith.Trait, error) {
 	for _, item := range raw {
 		k, v, ok := strings.Cut(item, "=")
 		if !ok || k == "" {
-			return nil, usageErrorf("invalid trait %q (want key=value)", item)
+			return nil, invalidValueErrorf("invalid trait %q (want key=value)", item)
 		}
 		traits = append(traits, &flagsmith.Trait{TraitKey: k, TraitValue: typedFieldValue(v)})
 	}

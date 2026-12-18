@@ -204,7 +204,7 @@ var projectUpdateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		body := projectBodyFromFlags(cmd)
 		if len(body) == 0 {
-			return usageErrorf("nothing to update — pass --name, --hide-disabled-flags, or --feature-name-regex")
+			return missingInputErrorf("nothing to update — pass --name, --hide-disabled-flags, or --feature-name-regex")
 		}
 		pc, cred, err := credentialContext(cmd)
 		if err != nil {

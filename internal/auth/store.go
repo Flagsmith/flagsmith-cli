@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/bug"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 
 	"github.com/zalando/go-keyring"
 )
@@ -47,12 +48,12 @@ const (
 
 var (
 	// ErrNotLoggedIn means no credential is available for the instance.
-	ErrNotLoggedIn = errors.New("not logged in")
+	ErrNotLoggedIn = errcode.New("not_logged_in", "not logged in")
 
 	// ErrKeychainUnavailable means the OS keychain could not be used. Login
 	// sessions are stored only in the keychain; when it is unavailable the
 	// user must supply credentials via FLAGSMITH_API_KEY instead.
-	ErrKeychainUnavailable = errors.New("OS keychain unavailable")
+	ErrKeychainUnavailable = errcode.New("keychain_unavailable", "OS keychain unavailable")
 )
 
 // KeychainAvailable probes the OS keychain with a write+delete round-trip.
