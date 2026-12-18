@@ -387,6 +387,36 @@ func TestConcurrentFirstRuns(t *testing.T) {
 	assert.Equal(t, final, id, "and every later run reads it")
 }
 
+func TestOrganisationTrait(t *testing.T) {
+	isolate(t)
+	srv, bodies := sdkAPI(t, "[]")
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+
+	NoteOrganisation(13)
+	assert.Zero(t, readOrganisation(), "nothing is noted before Start: flags may be disabled")
+
+	Start(Options{Settings: s, NoRefresh: true})
+	assert.NotContains(t, traits(), "organisation.id", "no organisation worked with yet")
+	NoteOrganisation(13)
+	assert.Equal(t, 13, traits()["organisation.id"])
+
+	require.NoError(t, Refresh(context.Background(), &http.Client{}))
+	assert.Contains(t, (*bodies)[0]["traits"], map[string]any{"trait_key": "organisation.id", "trait_value": float64(13)})
+	assert.True(t, readDocument().fresh(evaluationContext(s, InstallationID()), s.SDKAPIURL, time.Now()),
+		"an int trait read back from the cache still compares equal")
+
+	NoteOrganisation(42)
+	assert.False(t, readDocument().fresh(evaluationContext(s, InstallationID()), s.SDKAPIURL, time.Now()),
+		"another organisation makes the cache stale")
+}
+
+func TestNoteOrganisationDisabled(t *testing.T) {
+	isolate(t)
+	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})
+	NoteOrganisation(13)
+	assert.Zero(t, readOrganisation())
+}
+
 func TestNewUUID(t *testing.T) {
 	id := newUUID()
 	assert.Regexp(t, uuidPattern, id)

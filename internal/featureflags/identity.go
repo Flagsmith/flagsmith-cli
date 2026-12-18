@@ -89,14 +89,19 @@ func Identifier(installationID string) string {
 }
 
 // traits describe the installation, named after OpenTelemetry's semantic
-// conventions (service.version, os.type, host.arch) under a cli. namespace.
-// They are persisted on the identity, so segments can target them.
+// conventions (service.version, os.type, host.arch) under a cli. namespace, and
+// the last Flagsmith organisation it worked with. They are persisted on the
+// identity, so segments can target them.
 func traits() map[string]any {
-	return map[string]any{
+	t := map[string]any{
 		"cli.version":   version.Version,
 		"cli.os.type":   osType(runtime.GOOS),
 		"cli.host.arch": hostArch(runtime.GOARCH),
 	}
+	if id := readOrganisation(); id != 0 {
+		t["organisation.id"] = id
+	}
+	return t
 }
 
 // osType maps GOOS to OpenTelemetry's os.type values.

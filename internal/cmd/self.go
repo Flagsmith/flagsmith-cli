@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -19,6 +20,14 @@ var selfFlagOverrides []string
 
 // selfFlagBackground is `self flag refresh --background`.
 var selfFlagBackground bool
+
+// noteOrganisation passes the organisation a command works with on to the CLI's
+// own flags — on Flagsmith's SaaS only, where the ID means what it says.
+func noteOrganisation(id int) {
+	if strings.TrimRight(apiURL, "/") == defaultAPIURL {
+		featureflags.NoteOrganisation(id)
+	}
+}
 
 // startFeatureFlags loads the CLI's own feature flags for this invocation. It
 // never fails a command: a misconfiguration warns, and flags fall back to their
@@ -52,7 +61,8 @@ const selfLong = `Inspect and manage the Flagsmith CLI itself.
 
 The CLI rolls out some of its features with Flagsmith, evaluated for this
 installation as the identity cli.<installation ID>, with the traits
-cli.version, cli.os.type and cli.host.arch. Flags are read from a local cache
+cli.version, cli.os.type, cli.host.arch and, once a command has worked with a
+Flagsmith SaaS organisation, organisation.id. Flags are read from a local cache
 and refreshed in the background, so they never slow a command down.
 
 Override any of the CLI's feature flags with a comma-separated list, in the

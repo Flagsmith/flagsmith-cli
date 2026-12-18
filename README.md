@@ -108,7 +108,7 @@ Reading works against any Flagsmith instance. Changing flags — `flag update`, 
 
 ## Feature flags
 
-We roll out some of the CLI’s features with Flagsmith. Flags are read from a local cache and refreshed in the background. The CLI sends an anonymous installation ID, the CLI version, OS and architecture.
+We roll out some of the CLI’s features with Flagsmith. Flags are read from a local cache and refreshed in the background. The CLI sends an anonymous installation ID, the CLI version, OS and architecture, and the ID of the Flagsmith organisation in use.
 
 - `DO_NOT_TRACK=1` or `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — never fetch flags: defaults and overrides only.
 - `FLAGSMITH_ON_FLAGSMITH_OVERRIDES='name,-name,name=value'` or `--self-flag name=value` — override any flag locally.

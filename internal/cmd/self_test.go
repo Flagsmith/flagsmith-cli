@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -161,6 +162,21 @@ func TestSelfFlagRefreshBackground(t *testing.T) {
 	require.NoError(t, err, "a background refresh never fails")
 	assert.Empty(t, out, "a background refresh is silent, notice included")
 	assert.Equal(t, int32(1), served.Load())
+}
+
+func TestOrganisationIsNotedOnSaaSOnly(t *testing.T) {
+	enableSelfFlags(t, 200, "[]")
+	path := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "flagsmith", "flagsmith-on-flagsmith-organisation")
+
+	_, err := run("", "--api-url", "https://flagsmith.acme.com", "--organisation", "7", "config")
+	require.NoError(t, err)
+	assert.NoFileExists(t, path, "a self-hosted organisation means nothing to the CLI's own flags")
+
+	_, err = run("", "--organisation", "13", "config")
+	require.NoError(t, err)
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "13\n", string(raw))
 }
 
 func TestFetchedAgo(t *testing.T) {
