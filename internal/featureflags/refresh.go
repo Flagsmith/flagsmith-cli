@@ -57,7 +57,10 @@ func maybeSpawnRefresh() {
 	}
 	now := time.Now()
 	_ = os.Chtimes(marker, now, now) // WriteFile leaves an existing empty file's mtime alone
-	_ = Spawn()
+	if err := Spawn(); err != nil {
+		// Nothing was attempted, so nothing to back off from.
+		_ = os.Remove(marker)
+	}
 }
 
 // Refresh evaluates the CLI's flags against the SDK API, writes the cache and

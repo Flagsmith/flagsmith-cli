@@ -3,6 +3,7 @@ package featureflags
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -177,6 +178,16 @@ func TestDefaultsBeforeStart(t *testing.T) {
 	assert.True(t, testBool.Enabled())
 	assert.Equal(t, 100, testValue.Get())
 	assert.False(t, LoadingAnimation.Enabled())
+}
+
+func TestFailedSpawnDoesNotBackOff(t *testing.T) {
+	isolate(t)
+	var spawns atomic.Int32
+	Spawn = func() error { spawns.Add(1); return errors.New("no executable") }
+	s := settings(t, nil)
+	Start(Options{Settings: s})
+	Start(Options{Settings: s})
+	assert.Equal(t, int32(2), spawns.Load(), "a spawn that failed is retried next time")
 }
 
 func TestStartDisabled(t *testing.T) {
