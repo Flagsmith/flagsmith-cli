@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 )
@@ -26,7 +27,11 @@ func organisationPath() (string, error) {
 // the trait is sent.
 func NoteOrganisation(id int) {
 	s := current().settings
-	if id <= 0 || !s.Enabled || s.SDKAPIURL != saasSDKAPIURL || readOrganisation() == id {
+	if id <= 0 || !s.Enabled || s.SDKAPIURL != saasSDKAPIURL {
+		return
+	}
+	noted.Store(int64(id))
+	if readOrganisation() == id {
 		return
 	}
 	path, err := organisationPath()
@@ -35,6 +40,13 @@ func NoteOrganisation(id int) {
 	}
 	_ = atomicfile.Write(path, []byte(strconv.Itoa(id)+"\n"))
 }
+
+// noted is the organisation noted during this invocation; Start resets it.
+var noted atomic.Int64
+
+// NotedOrganisation is the ID of the organisation last noted during this
+// invocation, or 0 when none was.
+func NotedOrganisation() int { return int(noted.Load()) }
 
 // readOrganisation returns the last organisation noted, or 0.
 func readOrganisation() int {

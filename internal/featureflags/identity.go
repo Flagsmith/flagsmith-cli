@@ -99,8 +99,8 @@ func Identifier(installationID string) string {
 func traits(s Settings) map[string]any {
 	t := map[string]any{
 		"cli.version":   version.Version,
-		"cli.os.type":   osType(runtime.GOOS),
-		"cli.host.arch": hostArch(runtime.GOARCH),
+		"cli.os.type":   OSType(runtime.GOOS),
+		"cli.host.arch": HostArch(runtime.GOARCH),
 	}
 	if id := readOrganisation(); id != 0 && s.SDKAPIURL == saasSDKAPIURL {
 		t["organisation.id"] = id
@@ -108,16 +108,16 @@ func traits(s Settings) map[string]any {
 	return t
 }
 
-// osType maps GOOS to OpenTelemetry's os.type values.
-func osType(goos string) string {
+// OSType maps GOOS to OpenTelemetry's os.type values.
+func OSType(goos string) string {
 	if goos == "dragonfly" {
 		return "dragonflybsd"
 	}
 	return goos // darwin, linux, windows, freebsd, netbsd, openbsd, solaris, aix…
 }
 
-// hostArch maps GOARCH to OpenTelemetry's host.arch values.
-func hostArch(goarch string) string {
+// HostArch maps GOARCH to OpenTelemetry's host.arch values.
+func HostArch(goarch string) string {
 	switch goarch {
 	case "386":
 		return "x86"
