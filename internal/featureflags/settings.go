@@ -14,7 +14,15 @@ const (
 	EnvDoNotTrack     = "DO_NOT_TRACK"
 )
 
-const (
+// Defaults for where the CLI's flags come from. They're vars so a build can
+// point its flags elsewhere — a staging build, a fork — without anyone setting
+// environment variables:
+//
+//	go build -ldflags "-X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultSDKAPIURL=https://flagsmith.acme.com/api/v1/ -X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultEnvironmentKey=..."
+//
+// FLAGSMITH_ON_FLAGSMITH_SDK_API_URL and FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY
+// still override them, and they're validated like those.
+var (
 	// DefaultSDKAPIURL is the SDK API the CLI's flags are evaluated against.
 	DefaultSDKAPIURL = "https://edge.api.flagsmith.com/api/v1/"
 
@@ -46,13 +54,13 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	s := Settings{
 		Enabled:              true,
 		EnabledSource:        SourceDefault,
-		SDKAPIURL:            DefaultSDKAPIURL,
+		SDKAPIURL:            normaliseURL(DefaultSDKAPIURL),
 		SDKAPIURLSource:      SourceDefault,
-		EnvironmentKey:       DefaultEnvironmentKey,
+		EnvironmentKey:       strings.TrimSpace(DefaultEnvironmentKey),
 		EnvironmentKeySource: SourceDefault,
 	}
 	if v := strings.TrimSpace(getenv(EnvSDKAPIURL)); v != "" {
-		s.SDKAPIURL = strings.TrimRight(v, "/") + "/"
+		s.SDKAPIURL = normaliseURL(v)
 		s.SDKAPIURLSource = SourceEnv
 	}
 	if v := strings.TrimSpace(getenv(EnvEnvironmentKey)); v != "" {
@@ -73,10 +81,23 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
 	}
 
-	if strings.HasPrefix(s.EnvironmentKey, "ser.") {
-		return s, fmt.Errorf("%s holds a server-side key, which is a secret: use the environment's client-side key", EnvEnvironmentKey)
+	switch {
+	case s.SDKAPIURL == "/" || s.EnvironmentKey == "":
+		// Only a build can leave these empty; there is nothing to fetch from.
+		s.Enabled, s.EnabledSource = false, SourceDefault
+	case strings.HasPrefix(s.EnvironmentKey, "ser."):
+		name := EnvEnvironmentKey
+		if s.EnvironmentKeySource == SourceDefault {
+			name = "the built-in environment key"
+		}
+		return s, fmt.Errorf("%s holds a server-side key, which is a secret: use the environment's client-side key", name)
 	}
 	return s, nil
+}
+
+// normaliseURL gives an SDK API URL the trailing slash the SDK expects.
+func normaliseURL(v string) string {
+	return strings.TrimRight(strings.TrimSpace(v), "/") + "/"
 }
 
 // doNotTrack follows the DO_NOT_TRACK convention: set to anything but empty or

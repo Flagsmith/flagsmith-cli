@@ -131,6 +131,25 @@ func TestLoadSettings(t *testing.T) {
 	}
 }
 
+func TestBuildDefaults(t *testing.T) {
+	prevURL, prevKey := DefaultSDKAPIURL, DefaultEnvironmentKey
+	t.Cleanup(func() { DefaultSDKAPIURL, DefaultEnvironmentKey = prevURL, prevKey })
+
+	DefaultSDKAPIURL, DefaultEnvironmentKey = "https://flagsmith.acme.com/api/v1", "acme"
+	assert.Equal(t, Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "default", "acme", "default"},
+		settings(t, nil))
+	assert.Equal(t, "env-key", settings(t, map[string]string{EnvEnvironmentKey: "env-key"}).EnvironmentKey,
+		"the environment still overrides a build's default")
+
+	DefaultEnvironmentKey = ""
+	assert.Equal(t, Settings{false, "default", "https://flagsmith.acme.com/api/v1/", "default", "", "default"},
+		settings(t, nil), "a build without a key has nothing to fetch from")
+
+	DefaultEnvironmentKey = "ser.secret"
+	_, err := LoadSettings(func(string) string { return "" })
+	require.ErrorContains(t, err, "the built-in environment key holds a server-side key")
+}
+
 func TestParseOverrides(t *testing.T) {
 	got, warnings := ParseOverrides("test_bool, -test_page_size,nope", "test_page_size=50,-,=1", "")
 	assert.Equal(t, map[string]Override{
