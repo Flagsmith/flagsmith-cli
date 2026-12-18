@@ -343,3 +343,48 @@ func TestMaybeSpawn(t *testing.T) {
 	MaybeSpawn(s)
 	assert.Equal(t, int32(1), spawns.Load(), "backing off after a failure")
 }
+
+func TestCommandEvent(t *testing.T) {
+	start := time.UnixMilli(1797600131000)
+	inv := Invocation{
+		InstallationID: "3f2c8a1e-0000-4000-8000-00000000e91a",
+		Start:          start,
+		Duration:       612400 * time.Microsecond,
+		Command:        "flag list",
+		Flags:          []string{"--jq", "--environment"},
+		OutputFormat:   "jq",
+		OutputSize:     4180,
+		APIDeployment:  "saas",
+		APIRequests:    2,
+		ExitCode:       0,
+	}
+
+	t.Run("in an AI agent, in CI, with an organisation", func(t *testing.T) {
+		t.Setenv("AI_AGENT", "claude_code")
+		t.Setenv("CI", "true")
+		inv := inv
+		inv.OrganisationID = 13
+		inv.ErrorCode = "not_logged_in"
+		e := CommandEvent(inv)
+		assert.Equal(t, "flagsmith.cli.command.executed", e.Event)
+		assert.Equal(t, "cli.3f2c8a1e-0000-4000-8000-00000000e91a", e.Identifier)
+		assert.Equal(t, int64(1797600131000), e.Timestamp)
+		assert.Equal(t, "claude_code", e.Metadata["flagsmith.cli.agent.name"], "passed through unchanged")
+		assert.Equal(t, true, e.Metadata["flagsmith.cli.ci"])
+		assert.Equal(t, "--environment,--jq", e.Metadata["flagsmith.cli.flags"])
+		assert.Equal(t, 0.612, e.Metadata["flagsmith.cli.duration"])
+		assert.Equal(t, 13, e.Metadata["flagsmith.organisation.id"])
+		assert.Equal(t, "not_logged_in", e.Metadata["flagsmith.cli.error.code"])
+		assert.Equal(t, "flagsmith-cli", e.Metadata["service.name"])
+	})
+
+	t.Run("neither, nor an organisation", func(t *testing.T) {
+		t.Setenv("CI", "")
+		t.Setenv("AI_AGENT", "")
+		e := CommandEvent(inv)
+		assert.Equal(t, false, e.Metadata["flagsmith.cli.ci"])
+		assert.NotContains(t, e.Metadata, "flagsmith.organisation.id")
+		assert.NotContains(t, e.Metadata, "flagsmith.cli.error.code", "omitted, not empty")
+		assert.Contains(t, e.Metadata, "flagsmith.cli.agent.name")
+	})
+}

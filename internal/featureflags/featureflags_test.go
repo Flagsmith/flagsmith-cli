@@ -524,8 +524,15 @@ func TestOrganisationTrait(t *testing.T) {
 
 	Start(Options{Settings: s, NoRefresh: true})
 	assert.NotContains(t, traits(s), "organisation.id", "no organisation worked with yet")
+	assert.Zero(t, NotedOrganisation())
 	NoteOrganisation(13)
 	assert.Equal(t, 13, traits(s)["organisation.id"])
+	assert.Equal(t, 13, NotedOrganisation(), "this invocation's organisation")
+
+	Start(Options{Settings: s, NoRefresh: true})
+	assert.Zero(t, NotedOrganisation(), "the next invocation hasn't noted one yet")
+	NoteOrganisation(13)
+	assert.Equal(t, 13, NotedOrganisation(), "even when it is the one noted before")
 
 	other := s
 	other.SDKAPIURL = "https://flagsmith.acme.com/api/v1/"
@@ -607,11 +614,11 @@ func TestNewUUID(t *testing.T) {
 }
 
 func TestOpenTelemetryNames(t *testing.T) {
-	assert.Equal(t, "x86", hostArch("386"))
-	assert.Equal(t, "arm32", hostArch("arm"))
-	assert.Equal(t, "amd64", hostArch("amd64"))
-	assert.Equal(t, "dragonflybsd", osType("dragonfly"))
-	assert.Equal(t, "darwin", osType("darwin"))
+	assert.Equal(t, "x86", HostArch("386"))
+	assert.Equal(t, "arm32", HostArch("arm"))
+	assert.Equal(t, "amd64", HostArch("amd64"))
+	assert.Equal(t, "dragonflybsd", OSType("dragonfly"))
+	assert.Equal(t, "darwin", OSType("darwin"))
 }
 
 func TestCoerce(t *testing.T) {
