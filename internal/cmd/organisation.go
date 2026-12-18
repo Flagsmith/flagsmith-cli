@@ -24,6 +24,17 @@ var (
 	orgWebhookEmailFlag string
 )
 
+// isOrganisationCommand reports whether cmd is under `flagsmith organisation`,
+// whose commands take their organisation as an argument, not from the context.
+func isOrganisationCommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c == organisationCmd {
+			return true
+		}
+	}
+	return false
+}
+
 // credentialContext resolves the invocation context and credential without
 // demanding a project.
 func credentialContext(cmd *cobra.Command) (*projectContext, *activeCredential, error) {
@@ -116,6 +127,7 @@ var organisationGetCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		noteOrganisation(org.ID)
 		return renderOrganisation(cmd, org)
 	},
 }
@@ -164,6 +176,7 @@ var organisationUpdateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		noteOrganisation(org.ID)
 		output.Success(cmd.ErrOrStderr(), "Updated organisation %s", label(org.Name, org.ID))
 		return renderOrganisation(cmd, org)
 	},

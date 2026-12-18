@@ -21,10 +21,13 @@ var selfFlagOverrides []string
 // selfFlagBackground is `self flag refresh --background`.
 var selfFlagBackground bool
 
+// saasAPIURL is Flagsmith's SaaS Admin API. A var so tests can stand in for it.
+var saasAPIURL = defaultAPIURL
+
 // noteOrganisation passes the organisation a command works with on to the CLI's
 // own flags — on Flagsmith's SaaS only, where the ID means what it says.
 func noteOrganisation(id int) {
-	if strings.TrimRight(apiURL, "/") == defaultAPIURL {
+	if strings.TrimRight(apiURL, "/") == saasAPIURL {
 		featureflags.NoteOrganisation(id)
 	}
 }

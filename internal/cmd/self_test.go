@@ -187,6 +187,31 @@ func TestOrganisationIsNotedOnSaaSOnly(t *testing.T) {
 	assert.Equal(t, "13\n", string(raw))
 }
 
+func TestOrganisationCommandsNoteTheirTarget(t *testing.T) {
+	f := flagUpdateEnv(t)
+	enableSelfFlags(t, 200, "[]")
+	t.Setenv(featureflags.EnvSDKAPIURL, "") // flags from Flagsmith's SaaS; nothing is fetched
+	prev := saasAPIURL
+	saasAPIURL = f.srv.URL // the fake instance stands in for Flagsmith's SaaS
+	t.Cleanup(func() { saasAPIURL = prev })
+	cacheDir, err := os.UserCacheDir()
+	require.NoError(t, err)
+	path := filepath.Join(cacheDir, "flagsmith", "flagsmith-on-flagsmith-organisation")
+
+	// The context names organisation 7; the command, organisation 3.
+	_, err = run("", "--organisation", "7", "organisation", "get", "3")
+	require.NoError(t, err)
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "3\n", string(raw), "the organisation the command worked with, not the context's")
+
+	_, err = run("", "--organisation", "7", "config")
+	require.NoError(t, err)
+	raw, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "7\n", string(raw), "other commands work with the context's")
+}
+
 func TestFetchedAgo(t *testing.T) {
 	now := time.Now()
 	assert.Equal(t, "never fetched", fetchedAgo(time.Time{}, now))
