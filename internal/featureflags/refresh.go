@@ -77,15 +77,41 @@ func Refresh(ctx context.Context, httpClient *http.Client) error {
 	if !s.settings.Enabled {
 		return ErrDisabled
 	}
-	// Read back rather than trust s: a first run that raced another may hold
-	// an ID that lost, and only the persisted one is this installation's.
-	id, _, err := ensureInstallationID()
-	if err != nil {
-		return err
+	// Evaluate as the persisted installation ID, never one held in memory: a
+	// first run that raced another may hold the ID that lost. And check it is
+	// still the persisted one before caching, so the cache never records an
+	// evaluation for an ID another first run replaced meanwhile.
+	for range 2 {
+		id, _, err := ensureInstallationID()
+		if err != nil {
+			return err
+		}
+		doc, err := evaluate(ctx, s.settings, id, httpClient)
+		if err != nil {
+			return err
+		}
+		if ReadInstallationID() != id {
+			continue
+		}
+		if err := writeDocument(doc); err != nil {
+			return err
+		}
+		if dir, err := cacheDir(); err == nil {
+			_ = os.Remove(attemptMarker(dir))
+		}
+		next := *s
+		next.installationID, next.doc = id, doc
+		active.Store(&next)
+		return nil
 	}
-	evalCtx := evaluationContext(s.settings, id)
-	client := flagsmith.NewClient(s.settings.EnvironmentKey,
-		flagsmith.WithBaseURL(s.settings.SDKAPIURL),
+	return errors.New("the installation ID changed while refreshing")
+}
+
+// evaluate fetches the CLI's flags for an installation from the SDK API.
+func evaluate(ctx context.Context, settings Settings, id string, httpClient *http.Client) (*Document, error) {
+	evalCtx := evaluationContext(settings, id)
+	client := flagsmith.NewClient(settings.EnvironmentKey,
+		flagsmith.WithBaseURL(settings.SDKAPIURL),
 		flagsmith.WithHTTPClient(httpClient),
 		flagsmith.WithSlogLogger(slog.New(slog.DiscardHandler)),
 	)
@@ -98,7 +124,7 @@ func Refresh(ctx context.Context, httpClient *http.Client) error {
 	}
 	flags, err := client.GetIdentityFlagsFromAPI(ctx, evalCtx.Identity.Identifier, traits)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Keep only the flags this CLI knows: the environment may hold many more,
@@ -115,21 +141,11 @@ func Refresh(ctx context.Context, httpClient *http.Client) error {
 		}
 		result.Flags[f.FeatureName] = r
 	}
-	doc := &Document{
+	return &Document{
 		Context: evalCtx,
 		Result:  result,
-		Cache:   CacheInfo{FetchedAt: time.Now().UTC().Truncate(time.Second), SDKAPIURL: s.settings.SDKAPIURL},
-	}
-	if err := writeDocument(doc); err != nil {
-		return err
-	}
-	if dir, err := cacheDir(); err == nil {
-		_ = os.Remove(attemptMarker(dir))
-	}
-	next := *s
-	next.installationID, next.doc = id, doc
-	active.Store(&next)
-	return nil
+		Cache:   CacheInfo{FetchedAt: time.Now().UTC().Truncate(time.Second), SDKAPIURL: settings.SDKAPIURL},
+	}, nil
 }
 
 // RefreshInBackground is Refresh as the detached process runs it: under a lock,

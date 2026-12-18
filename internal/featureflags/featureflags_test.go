@@ -478,6 +478,33 @@ func TestRefreshUsesThePersistedID(t *testing.T) {
 	assert.Equal(t, winner, InstallationID())
 }
 
+func TestRefreshWhileAnotherFirstRunReplacesTheID(t *testing.T) {
+	isolate(t)
+	path, err := InstallationIDPath()
+	require.NoError(t, err)
+	var identifiers []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		identifiers = append(identifiers, body["identifier"].(string))
+		if len(identifiers) == 1 {
+			// Another first run replaces the ID while this evaluation is in flight.
+			require.NoError(t, writeFileAtomic(path, []byte(newUUID()+"\n")))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"flags": [], "traits": []}`))
+	}))
+	t.Cleanup(srv.Close)
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	Start(Options{Settings: s, NoRefresh: true})
+
+	require.NoError(t, Refresh(context.Background(), &http.Client{}))
+	require.Len(t, identifiers, 2, "the evaluation for the replaced ID is discarded, and redone")
+	persisted := ReadInstallationID()
+	assert.Equal(t, "cli."+persisted, identifiers[1])
+	assert.Equal(t, "cli."+persisted, readDocument().Context.Identity.Identifier, "the cache is for the persisted ID")
+}
+
 func TestNewUUID(t *testing.T) {
 	id := newUUID()
 	assert.Regexp(t, uuidPattern, id)
