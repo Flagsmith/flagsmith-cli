@@ -1,9 +1,10 @@
 package auth
 
 import (
-	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 )
 
 // Kind is the credential type, which determines the Authorization scheme.
@@ -25,9 +26,9 @@ var legacyAuthtokenPattern = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 // knows: the Master API key variable is host-scoped, so naming it here would
 // name the wrong one for every self-hosted instance.
 var (
-	ErrServerSideKey   = errors.New("holds a server-side environment key")
-	ErrLegacyAuthtoken = errors.New("holds a legacy user authtoken, which is not supported")
-	ErrNotMasterKey    = errors.New("is not a Master API key (expected {prefix}.{secret})")
+	ErrServerSideKey   = errcode.New("server_side_key", "holds a server-side environment key")
+	ErrLegacyAuthtoken = errcode.New("legacy_authtoken", "holds a legacy user authtoken, which is not supported")
+	ErrNotMasterKey    = errcode.New("not_master_key", "is not a Master API key (expected {prefix}.{secret})")
 )
 
 // ValidateMasterKey checks that a credential value is a Master API key. Each

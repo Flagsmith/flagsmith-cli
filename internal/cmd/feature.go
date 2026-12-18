@@ -268,7 +268,7 @@ var featureUpdateCmd = &cobra.Command{
 			changed = true
 		}
 		if !changed {
-			return usageErrorf("nothing to update — pass --description, --archive, or --unarchive")
+			return missingInputErrorf("nothing to update — pass --description, --archive, or --unarchive")
 		}
 		cred, projectID, err := projectScopedContext(cmd)
 		if err != nil {
@@ -447,7 +447,7 @@ var featureVariantAddCmd = &cobra.Command{
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !cmd.Flags().Changed("value") {
-			return usageErrorf("a variant needs a value — pass --value")
+			return missingInputErrorf("a variant needs a value — pass --value")
 		}
 		cred, projectID, err := projectScopedContext(cmd)
 		if err != nil {
@@ -487,7 +487,7 @@ var featureVariantUpdateCmd = &cobra.Command{
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !cmd.Flags().Changed("value") && !cmd.Flags().Changed("weight") && !cmd.Flags().Changed("key") {
-			return usageErrorf("nothing to update — pass --value, --weight, or --key")
+			return missingInputErrorf("nothing to update — pass --value, --weight, or --key")
 		}
 		cred, projectID, err := projectScopedContext(cmd)
 		if err != nil {

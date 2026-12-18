@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/bug"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 )
 
 const (
@@ -129,7 +130,7 @@ func secureScheme(u *url.URL) bool {
 
 // ErrNoDiscovery reports that an instance serves no authorization server
 // metadata: a Flagsmith predating the OAuth login, or not a Flagsmith API.
-var ErrNoDiscovery = errors.New("no authorization server metadata")
+var ErrNoDiscovery = errcode.New("no_discovery", "no authorization server metadata")
 
 // ErrIssuerMismatch reports discovery metadata for a different API URL.
 var ErrIssuerMismatch = errors.New("authorization server issuer mismatch")
@@ -343,12 +344,12 @@ func credentialsFromToken(apiURL string, tok *tokenResponse) *Credentials {
 
 // ErrRefreshFailed means an expired session's refresh-token exchange failed, so
 // the stored session is unusable.
-var ErrRefreshFailed = errors.New("refreshing session failed")
+var ErrRefreshFailed = errcode.New("refresh_failed", "refreshing session failed")
 
 // ErrSessionExpired means the server rejected the stored session's refresh
 // token — it has expired or been revoked. The instance is then as good as
 // logged out, so this matches ErrNotLoggedIn.
-var ErrSessionExpired = fmt.Errorf("session expired: %w", ErrNotLoggedIn)
+var ErrSessionExpired = errcode.Errorf("session_expired", "session expired: %w", ErrNotLoggedIn)
 
 // EnsureFresh refreshes the access token if it is expired or about to expire.
 // The server rotates refresh tokens (120s grace), so refreshed credentials
