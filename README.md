@@ -104,6 +104,7 @@ Reading works against any Flagsmith instance. Changing flags — `flag update`, 
 - `flagsmith auth token` — print the active Admin API credential for curl/scripts.
 - `flagsmith api <path>` — call any Flagsmith endpoint with the CLI's credentials applied (curl-like; `--sdk` for the SDK API, `-F`/`-f` fields).
 - `flagsmith self config` / `self flag list` / `self flag refresh` — the CLI's own feature flags: how they're evaluated, their state, and a refresh.
+- `flagsmith self telemetry inspect` / `self telemetry send` — the CLI's usage telemetry: the events queued to send, and sending them now.
 
 ## Conventions
 
@@ -120,3 +121,12 @@ We roll out some of the CLI’s features with Flagsmith. Flags are read from a l
 - `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL`, `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` — evaluate the CLI's flags on a Flagsmith instance and environment of your own.
 
 See `flagsmith self --help`.
+
+## Telemetry
+
+Usage events are queued on disk and sent to Flagsmith's events API by a background process, never on a command's path. Events that fail to send are retried later; the queue keeps at most 1000 events, for at most 10 days.
+
+- `flagsmith self telemetry inspect` lists the queued events; `--json` prints them in full, as they will be sent.
+- `flagsmith self telemetry send` sends them now.
+- `DO_NOT_TRACK=1` or `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — record and send nothing.
+- `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL` — send events to an events API of your own, with `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY`.

@@ -9,6 +9,7 @@ import (
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/bug"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/config"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/telemetry"
 )
 
 // A hint is an optional line rendered after an error message (before the usage
@@ -127,7 +128,7 @@ func hintFor(err error) string {
 		return docsHint("advanced-use/change-requests")
 	case errors.Is(err, api.ErrFlagWritesUnsupported):
 		return hintUpgradeInstance
-	case errors.Is(err, featureflags.ErrDisabled):
+	case errors.Is(err, featureflags.ErrDisabled), errors.Is(err, telemetry.ErrDisabled):
 		return "Run `flagsmith self config` to see why."
 	// Last, so any condition with a specific recovery wins over "report it".
 	case errors.Is(err, bug.ErrUnexpected):
