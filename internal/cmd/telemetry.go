@@ -148,6 +148,10 @@ func sendTelemetryLater(cmd *cobra.Command) {
 
 const selfTelemetryLong = `Inspect and send the CLI's usage telemetry.
 
+The CLI records one event per command: the command and the names of the flags
+used (never their values or arguments), how long it took, how it ended, and
+whether it ran in CI or under an AI agent, with the anonymous installation ID.
+
 Set DO_NOT_TRACK=1 or FLAGSMITH_ON_FLAGSMITH_ENABLED=false to record and send
 nothing. FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL sets the events API.`
 
