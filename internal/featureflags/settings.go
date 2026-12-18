@@ -11,6 +11,7 @@ const (
 	EnvEnabled        = "FLAGSMITH_ON_FLAGSMITH_ENABLED"
 	EnvSDKAPIURL      = "FLAGSMITH_ON_FLAGSMITH_SDK_API_URL"
 	EnvEnvironmentKey = "FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY"
+	EnvEventsAPIURL   = "FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL"
 	EnvOverrides      = "FLAGSMITH_ON_FLAGSMITH_OVERRIDES"
 	EnvDoNotTrack     = "DO_NOT_TRACK"
 )
@@ -21,8 +22,9 @@ const (
 //
 //	go build -ldflags "-X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultSDKAPIURL=https://flagsmith.acme.com/api/v1/ -X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultEnvironmentKey=..."
 //
-// FLAGSMITH_ON_FLAGSMITH_SDK_API_URL and FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY
-// still override them, and they're validated like those.
+// FLAGSMITH_ON_FLAGSMITH_SDK_API_URL, FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY
+// and FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL still override them, and they're
+// validated like those.
 var (
 	// DefaultSDKAPIURL is the SDK API the CLI's flags are evaluated against.
 	DefaultSDKAPIURL = "https://edge.api.flagsmith.com/api/v1/"
@@ -30,6 +32,10 @@ var (
 	// DefaultEnvironmentKey is the client-side key of the environment the CLI's
 	// flags live in. Client-side keys are public by design.
 	DefaultEnvironmentKey = "4vfqhypYjcPoGGu8ByrBaj"
+
+	// DefaultEventsAPIURL is the events API the CLI's usage telemetry is sent
+	// to, with the same environment key.
+	DefaultEventsAPIURL = "https://events.api.flagsmith.com/"
 )
 
 // saasSDKAPIURL is Flagsmith's own SDK API — the one place the organisation
@@ -42,8 +48,9 @@ const (
 	SourceDefault = "default"
 )
 
-// Settings is where the CLI's flags come from, and whether they are fetched at
-// all. Each value carries its source.
+// Settings is where the CLI's flags come from, where its usage telemetry goes,
+// and whether either happens at all. Each value carries its source. An
+// EventsAPIURL of "/" means a build left it empty: no telemetry is sent.
 type Settings struct {
 	Enabled              bool
 	EnabledSource        string
@@ -51,6 +58,8 @@ type Settings struct {
 	SDKAPIURLSource      string
 	EnvironmentKey       string
 	EnvironmentKeySource string
+	EventsAPIURL         string
+	EventsAPIURLSource   string
 }
 
 // LoadSettings resolves Settings from the environment. An invalid value is an
@@ -63,6 +72,8 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		SDKAPIURLSource:      SourceDefault,
 		EnvironmentKey:       strings.TrimSpace(DefaultEnvironmentKey),
 		EnvironmentKeySource: SourceDefault,
+		EventsAPIURL:         normaliseURL(DefaultEventsAPIURL),
+		EventsAPIURLSource:   SourceDefault,
 	}
 	if v := strings.TrimSpace(getenv(EnvSDKAPIURL)); v != "" {
 		s.SDKAPIURL = normaliseURL(v)
@@ -71,6 +82,10 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	if v := strings.TrimSpace(getenv(EnvEnvironmentKey)); v != "" {
 		s.EnvironmentKey = v
 		s.EnvironmentKeySource = SourceEnv
+	}
+	if v := strings.TrimSpace(getenv(EnvEventsAPIURL)); v != "" {
+		s.EventsAPIURL = normaliseURL(v)
+		s.EventsAPIURLSource = SourceEnv
 	}
 
 	// FLAGSMITH_ON_FLAGSMITH_ENABLED=false and DO_NOT_TRACK are the same kill
@@ -87,14 +102,11 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
 	}
 
-	if s.SDKAPIURL != "/" {
-		if u, err := url.Parse(s.SDKAPIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			name := EnvSDKAPIURL
-			if s.SDKAPIURLSource == SourceDefault {
-				name = "the built-in SDK API URL"
-			}
-			return s, fmt.Errorf("%s=%q is not an http(s) URL", name, s.SDKAPIURL)
-		}
+	if err := validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, "the built-in SDK API URL"); err != nil {
+		return s, err
+	}
+	if err := validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, "the built-in events API URL"); err != nil {
+		return s, err
 	}
 	switch {
 	case s.SDKAPIURL == "/" || s.EnvironmentKey == "":
@@ -110,7 +122,24 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	return s, nil
 }
 
-// normaliseURL gives an SDK API URL the trailing slash the SDK expects.
+// validateURL checks a URL setting is http(s). An empty one, which only a
+// build can leave, normalises to "/": there is nowhere to send to, which isn't
+// an error.
+func validateURL(v, source, envName, builtIn string) error {
+	if v == "/" {
+		return nil
+	}
+	if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		name := envName
+		if source == SourceDefault {
+			name = builtIn
+		}
+		return fmt.Errorf("%s=%q is not an http(s) URL", name, v)
+	}
+	return nil
+}
+
+// normaliseURL gives an API URL the trailing slash the SDK expects.
 func normaliseURL(v string) string {
 	return strings.TrimRight(strings.TrimSpace(v), "/") + "/"
 }

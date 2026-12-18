@@ -77,42 +77,42 @@ func TestLoadSettings(t *testing.T) {
 	}{
 		{
 			name: "defaults",
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name: "configured",
 			env:  map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEnvironmentKey: "acme"},
-			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env"},
+			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name: "disabled",
 			env:  map[string]string{EnvEnabled: "false"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name: "DO_NOT_TRACK",
 			env:  map[string]string{EnvDoNotTrack: "1"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name: "DO_NOT_TRACK=0",
 			env:  map[string]string{EnvDoNotTrack: "0"},
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name: "DO_NOT_TRACK with an instance of one's own",
 			env:  map[string]string{EnvDoNotTrack: "1", EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/"},
-			want: Settings{false, "env", "https://flagsmith.acme.com/api/v1/", "env", DefaultEnvironmentKey, "default"},
+			want: Settings{false, "env", "https://flagsmith.acme.com/api/v1/", "env", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name: "DO_NOT_TRACK wins over explicitly enabled",
 			env:  map[string]string{EnvDoNotTrack: "1", EnvEnabled: "true"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name: "explicitly disabled wins over DO_NOT_TRACK=0",
 			env:  map[string]string{EnvDoNotTrack: "0", EnvEnabled: "false"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
 		},
 		{
 			name:    "not a boolean",
@@ -123,6 +123,16 @@ func TestLoadSettings(t *testing.T) {
 			name:    "not a URL",
 			env:     map[string]string{EnvSDKAPIURL: "edge.api.flagsmith.com"},
 			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com/" is not an http(s) URL`,
+		},
+		{
+			name: "events API",
+			env:  map[string]string{EnvEventsAPIURL: "http://localhost:8080"},
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", "http://localhost:8080/", "env"},
+		},
+		{
+			name:    "events API not a URL",
+			env:     map[string]string{EnvEventsAPIURL: "events.api.flagsmith.com"},
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.api.flagsmith.com/" is not an http(s) URL`,
 		},
 		{
 			name:    "server-side key",
@@ -148,13 +158,13 @@ func TestBuildDefaults(t *testing.T) {
 	t.Cleanup(func() { DefaultSDKAPIURL, DefaultEnvironmentKey = prevURL, prevKey })
 
 	DefaultSDKAPIURL, DefaultEnvironmentKey = "https://flagsmith.acme.com/api/v1", "acme"
-	assert.Equal(t, Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "default", "acme", "default"},
+	assert.Equal(t, Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "default", "acme", "default", DefaultEventsAPIURL, "default"},
 		settings(t, nil))
 	assert.Equal(t, "env-key", settings(t, map[string]string{EnvEnvironmentKey: "env-key"}).EnvironmentKey,
 		"the environment still overrides a build's default")
 
 	DefaultEnvironmentKey = ""
-	assert.Equal(t, Settings{false, "default", "https://flagsmith.acme.com/api/v1/", "default", "", "default"},
+	assert.Equal(t, Settings{false, "default", "https://flagsmith.acme.com/api/v1/", "default", "", "default", DefaultEventsAPIURL, "default"},
 		settings(t, nil), "a build without a key has nothing to fetch from")
 
 	DefaultEnvironmentKey = "ser.secret"
