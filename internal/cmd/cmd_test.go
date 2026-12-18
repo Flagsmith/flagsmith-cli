@@ -8770,3 +8770,194 @@ func TestRefreshPersistsToKeychain(t *testing.T) {
 		t.Errorf("AccessToken = %q, want the refreshed token persisted", creds.AccessToken)
 	}
 }
+
+func TestFlagUpdateUndoHint(t *testing.T) {
+	// undoLine returns the hint from stderr, and checks it comes after the
+	// confirmation (✓) lines and never on stdout, which carries the result.
+	undoLine := func(t *testing.T, stdout, stderr string) string {
+		t.Helper()
+		if strings.Contains(stdout, "Undo: ") {
+			t.Errorf("undo hint on stdout, want stderr only:\n%s", stdout)
+		}
+		hint, ticks := "", 0
+		for _, line := range strings.Split(stderr, "\n") {
+			line = strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(line, "Undo: "):
+				hint = strings.TrimPrefix(line, "Undo: ")
+			case strings.HasPrefix(line, "✓"):
+				ticks++
+				if hint != "" {
+					t.Errorf("confirmation %q printed after the undo hint", line)
+				}
+			}
+		}
+		if hint != "" && ticks == 0 {
+			t.Errorf("undo hint without a confirmation line:\n%s", stderr)
+		}
+		return hint
+	}
+	cases := []struct {
+		name  string
+		setup func(f *fakeInstance)
+		args  []string
+		want  string // "" = no hint; "{api}" stands for the fake server's URL
+	}{
+		{
+			name: "enable restores the previous enabled state",
+			args: []string{"flag", "enable", "max_items"},
+			want: "flagsmith flag update max_items --disable",
+		},
+		{
+			name: "a value change restores the previous value",
+			args: []string{"flag", "update", "max_items", "--value", "30"},
+			want: "flagsmith flag update max_items --value 25",
+		},
+		{
+			name: "no hint when the value is set to what it already is",
+			args: []string{"flag", "update", "max_items", "--value", "25"},
+			want: "",
+		},
+		{
+			name: "an explicit environment is repeated",
+			args: []string{"flag", "update", "max_items", "--enable", "--environment", "WqXhZk8sVY3dGgTqZ9pJmN"},
+			want: "flagsmith flag update max_items --environment WqXhZk8sVY3dGgTqZ9pJmN --disable",
+		},
+		{
+			name: "an explicit API host is repeated",
+			args: []string{"flag", "update", "max_items", "--enable", "--api-url", "{api}"},
+			want: "flagsmith flag update max_items --api-url {api} --disable",
+		},
+		{
+			name: "no hint when the previous value was unset",
+			args: []string{"flag", "update", "onboarding_banner", "--value", "hi"},
+			want: "",
+		},
+		{
+			name: "no hint when nothing changed",
+			args: []string{"flag", "enable", "onboarding_banner"},
+			want: "",
+		},
+		{
+			name: "a segment override restores its previous value",
+			setup: func(f *fakeInstance) {
+				withSegmentOverride(f, true)
+				withFeatureSegments(f, 2, map[string]any{"id": 1200, "segment": 12, "segment_name": "powerusers", "priority": 1, "environment": 1})
+			},
+			args: []string{"flag", "update", "max_items", "--segment", "12", "--value", "new"},
+			want: "flagsmith flag update max_items --segment 12 --value special",
+		},
+		{
+			name: "a priority move restores the previous priority",
+			setup: func(f *fakeInstance) {
+				withSegmentOverride(f, true)
+				f.features["101"][0]["num_segment_overrides"] = 2
+				withFeatureSegments(f, 2,
+					map[string]any{"id": 1199, "segment": 9, "segment_name": "beta", "priority": 0, "environment": 1},
+					map[string]any{"id": 1200, "segment": 12, "segment_name": "powerusers", "priority": 1, "environment": 1},
+				)
+			},
+			args: []string{"flag", "update", "max_items", "--segment", "12", "--priority", "0"},
+			want: "flagsmith flag update max_items --segment 12 --priority 1",
+		},
+		{
+			name: "a new segment override is undone by deleting it",
+			setup: func(f *fakeInstance) {
+				withSegmentOverride(f, false)
+				withFeatureSegments(f, 2, map[string]any{"id": 1200, "segment": 12, "segment_name": "powerusers", "priority": 0})
+			},
+			args: []string{"flag", "update", "max_items", "--segment", "7", "--enable"},
+			want: "flagsmith flag delete max_items --segment 7",
+		},
+		{
+			name: "an identity override restores its previous value",
+			setup: func(f *fakeInstance) {
+				f.coreOverrides[501] = map[int]*fakeFS{2: {id: 9001, enabled: true, value: 7}}
+			},
+			args: []string{"flag", "update", "max_items", "--identifier", "user-1", "--value", "42"},
+			want: "flagsmith flag update max_items --identifier user-1 --value 7",
+		},
+		{
+			name: "a new identity override is undone by deleting it",
+			args: []string{"flag", "update", "max_items", "--identifier", "user-1", "--value", "42"},
+			want: "flagsmith flag delete max_items --identifier user-1",
+		},
+		{
+			name: "a new edge identity override is undone by deleting it",
+			setup: func(f *fakeInstance) {
+				withEdgeIdentities(f)
+			},
+			args: []string{"flag", "enable", "max_items", "--identifier", "edge-user"},
+			want: "flagsmith flag delete max_items --identifier edge-user",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			f := flagUpdateEnv(t)
+			if tc.setup != nil {
+				tc.setup(f)
+			}
+			args := make([]string, 0, len(tc.args)+1)
+			for _, a := range tc.args {
+				args = append(args, strings.ReplaceAll(a, "{api}", f.srv.URL))
+			}
+			want := strings.ReplaceAll(tc.want, "{api}", f.srv.URL)
+
+			// When
+			stdout, stderr, err := runSplit("", append(args, "--yes")...)
+
+			// Then
+			if err != nil {
+				t.Fatalf("%v: %v\nstderr: %s", tc.args, err, stderr)
+			}
+			if got := undoLine(t, stdout, stderr); got != want {
+				t.Errorf("undo = %q, want %q\nstderr: %s", got, want, stderr)
+			}
+		})
+	}
+
+	t.Run("no hint when the update fails", func(t *testing.T) {
+		// Given
+		flagUpdateEnv(t)
+
+		// When
+		stdout, stderr, err := runSplit("", "flag", "update", "no_such_feature", "--enable", "--yes")
+
+		// Then
+		if err == nil {
+			t.Fatalf("want an error, got stderr %s", stderr)
+		}
+		if got := undoLine(t, stdout, stderr); got != "" {
+			t.Errorf("undo = %q after a failed update, want none", got)
+		}
+	})
+}
+
+func TestUndoValueArgs(t *testing.T) {
+	// Given stored values of each type, including ones a --value can't restate
+	cases := []struct {
+		in   any
+		want string
+		ok   bool
+	}{
+		{true, "--value true", true},
+		{float64(25), "--value 25", true},
+		{float64(2.5), "", false},
+		{"hello", "--value hello", true},
+		{"42", "--value 42 --type string", true},
+		{"false", "--value false --type string", true},
+		{"two words", "--value 'two words'", true},
+		{"it's", `--value 'it'\''s'`, true},
+		{nil, "", false},
+	}
+	for _, tc := range cases {
+		// When
+		args, ok := valueArgs(tc.in)
+
+		// Then
+		if got := strings.Join(args, " "); ok != tc.ok || got != tc.want {
+			t.Errorf("valueArgs(%#v) = %q, %v; want %q, %v", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
