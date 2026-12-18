@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -344,6 +345,29 @@ func TestInstallationIDReplacesGarbage(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Regexp(t, uuidPattern, id)
+}
+
+func TestConcurrentFirstRunsAgree(t *testing.T) {
+	isolate(t)
+	const n = 16
+	ids := make(chan string, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, _, err := ensureInstallationID()
+			assert.NoError(t, err)
+			ids <- id
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	final := ReadInstallationID()
+	require.NotEmpty(t, final)
+	for id := range ids {
+		assert.Equal(t, final, id, "every invocation evaluates as the one installation")
+	}
 }
 
 func TestNewUUID(t *testing.T) {
