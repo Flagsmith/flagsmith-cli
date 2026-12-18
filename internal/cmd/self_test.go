@@ -47,7 +47,7 @@ func TestSelfConfig(t *testing.T) {
 	out, err := run("", "self", "config")
 	require.NoError(t, err)
 	assert.Contains(t, out, featureflags.Notice, "the first run creates the installation ID, and says so")
-	assert.Regexp(t, `Installation ID\s+[0-9a-f-]{36}\s+\S*installation-id`, out)
+	assert.Regexp(t, `Installation ID\s+[0-9a-f-]{36}\s+.*installation-id`, out)
 	assert.Regexp(t, `Environment key\s+test-key\s+env`, out)
 	assert.Regexp(t, `Flagsmith on Flagsmith\s+enabled\s+env`, out)
 	assert.Equal(t, int32(1), spawned.Load(), "no cache yet: refresh in the background")

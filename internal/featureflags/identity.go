@@ -60,14 +60,18 @@ func ensureInstallationID() (id string, created bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	if id := readID(path); id != "" {
-		return id, false, nil
+	for range 3 {
+		if id := readID(path); id != "" {
+			return id, false, nil
+		}
+		id = newUUID()
+		// Windows refuses a rename onto a file another racer is renaming
+		// into place; that racer's ID is then there to read.
+		if err = writeFileAtomic(path, []byte(id+"\n")); err == nil {
+			return id, true, nil
+		}
 	}
-	id = newUUID()
-	if err := writeFileAtomic(path, []byte(id+"\n")); err != nil {
-		return "", false, err
-	}
-	return id, true, nil
+	return "", false, err
 }
 
 // newUUID returns a random (version 4) UUID.
