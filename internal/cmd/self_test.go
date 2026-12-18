@@ -168,6 +168,10 @@ func TestSelfFlagRefreshBackground(t *testing.T) {
 
 func TestOrganisationIsNotedOnSaaSOnly(t *testing.T) {
 	enableSelfFlags(t, 200, "[]")
+	// Flags from Flagsmith's SaaS, the only place the organisation is sent.
+	// Nothing is fetched: config never refreshes in the foreground, and the
+	// background refresh is stubbed.
+	t.Setenv(featureflags.EnvSDKAPIURL, "")
 	cacheDir, err := os.UserCacheDir()
 	require.NoError(t, err)
 	path := filepath.Join(cacheDir, "flagsmith", "flagsmith-on-flagsmith-organisation")

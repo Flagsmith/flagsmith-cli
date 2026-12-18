@@ -469,6 +469,13 @@ func TestOrganisationTrait(t *testing.T) {
 		"another organisation makes the cache stale")
 }
 
+func TestNoteOrganisationWithACustomSDKAPI(t *testing.T) {
+	isolate(t)
+	Start(Options{Settings: settings(t, map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/"}), NoRefresh: true})
+	NoteOrganisation(13)
+	assert.Zero(t, readOrganisation(), "an organisation is never sent to another instance, so it isn't noted either")
+}
+
 func TestNoteOrganisationDisabled(t *testing.T) {
 	isolate(t)
 	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})

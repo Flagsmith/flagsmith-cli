@@ -19,9 +19,12 @@ func organisationPath() (string, error) {
 // NoteOrganisation records the ID of the Flagsmith organisation a command worked
 // with, so the next evaluation sends it as the organisation.id trait. Callers
 // must only note organisations on Flagsmith's own SaaS: elsewhere, the ID means
-// nothing to the CLI's flags, or names someone else's organisation.
+// nothing to the CLI's flags, or names someone else's organisation. Nothing is
+// noted unless the CLI's flags come from Flagsmith's SaaS too, the only place
+// the trait is sent.
 func NoteOrganisation(id int) {
-	if id <= 0 || !current().settings.Enabled || readOrganisation() == id {
+	s := current().settings
+	if id <= 0 || !s.Enabled || s.SDKAPIURL != saasSDKAPIURL || readOrganisation() == id {
 		return
 	}
 	path, err := organisationPath()
