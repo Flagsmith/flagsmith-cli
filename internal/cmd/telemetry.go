@@ -2,9 +2,7 @@ package cmd
 
 import (
 	"fmt"
-	"io"
 	"os"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -67,53 +65,28 @@ var selfTelemetryCmd = &cobra.Command{
 
 var selfTelemetryInspectCmd = &cobra.Command{
 	Use:   "inspect",
-	Short: "List the telemetry events queued to send",
-	Long: `List the telemetry events queued to send, oldest first.
+	Short: "Print the telemetry events queued to send",
+	Long: `Print the telemetry events queued to send, oldest first, as JSON in the shape
+they are sent to the events API: {"events": [...]}.
 
---json prints each event in full, as it will be sent.`,
+The global --jq filters it.`,
 	Example: `  flagsmith self telemetry inspect
-  flagsmith self telemetry inspect --json`,
+  flagsmith self telemetry inspect --jq '.events[].metadata["flagsmith.cli.command"]'`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dir, err := telemetry.Dir()
-		if err != nil {
-			return err
-		}
 		queued, err := telemetry.List()
 		if err != nil {
 			return err
 		}
-		events := make([]telemetry.Event, len(queued))
-		rows := make([][]string, len(queued))
+		batch := struct {
+			Events []telemetry.Event `json:"events"`
+		}{Events: make([]telemetry.Event, len(queued))}
 		for i, q := range queued {
-			events[i] = q.Event
-			rows[i] = []string{
-				q.Time().Local().Format(time.DateTime),
-				metadataString(q.Metadata, "flagsmith.cli.command"),
-				metadataString(q.Metadata, "process.exit.code"),
-				metadataString(q.Metadata, "flagsmith.cli.duration") + "s",
-			}
+			batch.Events[i] = q.Event
 		}
-		return output.Render(cmd.OutOrStdout(), events, outputOpts(), func(w io.Writer) error {
-			if len(rows) > 0 {
-				if err := output.Table(w, []string{"TIME", "COMMAND", "EXIT", "DURATION"}, rows); err != nil {
-					return err
-				}
-				fmt.Fprintln(w)
-			}
-			fmt.Fprintf(w, "%d %s queued in %s\n", len(rows), plural(len(rows), "event", "events"), abbreviateHome(dir))
-			return nil
-		})
+		// Always JSON: what is sent is the point.
+		return output.Render(cmd.OutOrStdout(), batch, output.Options{JSON: true, JQ: jqFlag}, nil)
 	},
-}
-
-// metadataString renders an event attribute for the inspect table.
-func metadataString(m map[string]any, key string) string {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return "-"
-	}
-	return fmt.Sprint(v)
 }
 
 var selfTelemetrySendCmd = &cobra.Command{

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -78,37 +79,27 @@ func TestSelfTelemetryInspect(t *testing.T) {
 	enableTelemetry(t, 202)
 	out, err := run("", "self", "telemetry", "inspect")
 	require.NoError(t, err)
-	assert.Regexp(t, `0 events queued in \S`, out)
-	assert.NotContains(t, out, "TIME")
+	assert.True(t, strings.HasSuffix(out, "{\n  \"events\": []\n}\n"), "an empty queue: %q", out)
 
 	at := time.Date(2026, 12, 18, 18, 2, 40, 0, time.Local)
 	queueEvent(t, "flag get", at)
 	out, err = run("", "self", "telemetry", "inspect")
 	require.NoError(t, err)
-	assert.Regexp(t, `TIME\s+COMMAND\s+EXIT\s+DURATION`, out)
-	assert.Regexp(t, `2026-12-18 18:02:40\s+flag get\s+2\s+0.004s`, out)
-	assert.Contains(t, out, "1 event queued in ")
-
-	out, err = run("", "self", "telemetry", "inspect", "--json")
-	require.NoError(t, err)
-	var got []map[string]any
-	require.NoError(t, json.Unmarshal([]byte(jsonArrayTail(out)), &got))
-	require.Len(t, got, 1)
-	assert.Equal(t, "test.event", got[0]["event"])
-	assert.Equal(t, "cli.test", got[0]["identifier"])
-	assert.Equal(t, float64(at.UnixMilli()), got[0]["timestamp"])
-	assert.Equal(t, map[string]any{"flagsmith.cli.command": "flag get", "process.exit.code": float64(2), "flagsmith.cli.duration": 0.004}, got[0]["metadata"])
-}
-
-// jsonArrayTail is out from its first line opening a JSON array: the notice
-// shares the test's single output buffer.
-func jsonArrayTail(out string) string {
-	for i := 0; i < len(out); i++ {
-		if out[i] == '[' && (i == 0 || out[i-1] == '\n') {
-			return out[i:]
-		}
+	var got struct {
+		Events []map[string]any `json:"events"`
 	}
-	return out
+	require.NoError(t, json.Unmarshal([]byte(jsonTail(out)), &got))
+	require.Len(t, got.Events, 1)
+	assert.Equal(t, map[string]any{
+		"event":      "test.event",
+		"identifier": "cli.test",
+		"timestamp":  float64(at.UnixMilli()),
+		"metadata":   map[string]any{"flagsmith.cli.command": "flag get", "process.exit.code": float64(2), "flagsmith.cli.duration": 0.004},
+	}, got.Events[0])
+
+	out, err = run("", "self", "telemetry", "inspect", "--jq", ".events[].metadata[\"flagsmith.cli.command\"]")
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(out, "flag get\n"), "--jq filters it: %q", out)
 }
 
 func TestSelfTelemetrySend(t *testing.T) {
