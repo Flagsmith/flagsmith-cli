@@ -1,0 +1,356 @@
+package featureflags
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	testValue = NewValue("test_page_size", 100, "a remote config flag, for tests")
+	testBool  = NewBool("test_bool", true, "a boolean flag on by default, for tests")
+)
+
+// isolate points every per-user directory at a temp dir, and counts spawns.
+func isolate(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, "cache"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("LocalAppData", filepath.Join(tmp, "cache"))
+	t.Setenv("AppData", filepath.Join(tmp, "config"))
+	var spawns atomic.Int32
+	prev := Spawn
+	Spawn = func() error { spawns.Add(1); return nil }
+	t.Cleanup(func() { Spawn = prev; active.Store(nil) })
+	return &spawns
+}
+
+func settings(t *testing.T, env map[string]string) Settings {
+	t.Helper()
+	s, err := LoadSettings(func(k string) string { return env[k] })
+	require.NoError(t, err)
+	return s
+}
+
+// sdkAPI fakes the SDK API's identities endpoint, recording each request body.
+func sdkAPI(t *testing.T, flags string) (*httptest.Server, *[]map[string]any) {
+	t.Helper()
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/v1/identities/", r.URL.Path)
+		require.Equal(t, "test-key", r.Header.Get("X-Environment-Key"))
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"flags": ` + flags + `, "traits": []}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &bodies
+}
+
+func flagJSON(name string, enabled bool, value string) string {
+	return `{"feature": {"id": 1, "name": "` + name + `", "type": "STANDARD"}, "enabled": ` +
+		map[bool]string{true: "true", false: "false"}[enabled] + `, "feature_state_value": ` + value + `, "reason": "TARGETING_MATCH; segment=beta"}`
+}
+
+func TestLoadSettings(t *testing.T) {
+	cases := []struct {
+		name    string
+		env     map[string]string
+		want    Settings
+		wantErr string
+	}{
+		{
+			name: "defaults",
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name: "configured",
+			env:  map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEnvironmentKey: "acme"},
+			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env"},
+		},
+		{
+			name: "disabled",
+			env:  map[string]string{EnvEnabled: "false"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name: "DO_NOT_TRACK",
+			env:  map[string]string{EnvDoNotTrack: "1"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name: "DO_NOT_TRACK=0",
+			env:  map[string]string{EnvDoNotTrack: "0"},
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name: "DO_NOT_TRACK with an instance of one's own",
+			env:  map[string]string{EnvDoNotTrack: "1", EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/"},
+			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name: "explicitly enabled wins over DO_NOT_TRACK",
+			env:  map[string]string{EnvDoNotTrack: "1", EnvEnabled: "true"},
+			want: Settings{true, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name:    "not a boolean",
+			env:     map[string]string{EnvEnabled: "maybe"},
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_ENABLED="maybe" is not a boolean`,
+		},
+		{
+			name:    "server-side key",
+			env:     map[string]string{EnvEnvironmentKey: "ser.secret"},
+			wantErr: "server-side key",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := LoadSettings(func(k string) string { return tc.env[k] })
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestParseOverrides(t *testing.T) {
+	got, warnings := ParseOverrides("test_bool, -test_page_size,nope", "test_page_size=50,-,=1", "")
+	assert.Equal(t, map[string]Override{
+		"test_bool":      {Name: "test_bool", Enabled: true},
+		"test_page_size": {Name: "test_page_size", Enabled: true, Value: float64(50)},
+	}, got)
+	assert.Equal(t, []string{
+		`ignoring override for unknown feature flag "nope" (see ` + "`flagsmith self flag list`)",
+		`ignoring malformed feature flag override "-" (want name, -name or name=value)`,
+		`ignoring malformed feature flag override "=1" (want name, -name or name=value)`,
+	}, warnings)
+}
+
+func TestParseValue(t *testing.T) {
+	assert.Equal(t, float64(50), parseValue("50"))
+	assert.Equal(t, true, parseValue("true"))
+	assert.Equal(t, "50", parseValue(`"50"`))
+	assert.Equal(t, "hello", parseValue("hello"))
+	assert.Equal(t, `{"a":1}`, parseValue(`{"a":1}`))
+}
+
+func TestDefaultsBeforeStart(t *testing.T) {
+	isolate(t)
+	assert.True(t, testBool.Enabled())
+	assert.Equal(t, 100, testValue.Get())
+	assert.False(t, LoadingAnimation.Enabled())
+}
+
+func TestStartDisabled(t *testing.T) {
+	spawns := isolate(t)
+	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})
+	assert.Equal(t, "", InstallationID())
+	assert.Equal(t, int32(0), spawns.Load())
+	path, err := InstallationIDPath()
+	require.NoError(t, err)
+	assert.NoFileExists(t, path, "a disabled CLI must not mint an installation ID")
+}
+
+func TestStartFirstRun(t *testing.T) {
+	spawns := isolate(t)
+	var notice strings.Builder
+	s := settings(t, nil)
+
+	Start(Options{Settings: s, Notice: &notice})
+	id := InstallationID()
+	assert.Regexp(t, uuidPattern, id)
+	assert.Equal(t, Notice, notice.String())
+	assert.Equal(t, int32(1), spawns.Load(), "no cache: refresh in the background")
+
+	notice.Reset()
+	Start(Options{Settings: s, Notice: &notice})
+	assert.Equal(t, id, InstallationID(), "the installation ID is kept")
+	assert.Empty(t, notice.String(), "the notice is shown once")
+	assert.Equal(t, int32(1), spawns.Load(), "within the backoff: no second refresh")
+}
+
+func TestRefreshAndResolve(t *testing.T) {
+	spawns := isolate(t)
+	srv, bodies := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+","+
+		flagJSON("test_bool", false, "null")+","+flagJSON("someone_elses", true, `"x"`)+"]")
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+
+	Start(Options{Settings: s, NoRefresh: true})
+	require.NoError(t, Refresh(context.Background(), &http.Client{}))
+
+	require.Len(t, *bodies, 1)
+	body := (*bodies)[0]
+	assert.Equal(t, "cli."+InstallationID(), body["identifier"])
+	assert.Nil(t, body["transient"], "traits are persisted")
+	assert.ElementsMatch(t, []any{
+		map[string]any{"trait_key": "cli.version", "trait_value": traits()["cli.version"]},
+		map[string]any{"trait_key": "cli.os.type", "trait_value": traits()["cli.os.type"]},
+		map[string]any{"trait_key": "cli.host.arch", "trait_value": traits()["cli.host.arch"]},
+	}, body["traits"])
+
+	assert.Equal(t, 50, testValue.Get())
+	assert.False(t, testBool.Enabled())
+
+	doc := readDocument()
+	require.NotNil(t, doc)
+	assert.NotContains(t, doc.Result.Flags, "someone_elses", "only the CLI's own flags are cached")
+	assert.Equal(t, "TARGETING_MATCH; segment=beta", doc.Result.Flags["test_page_size"].Reason)
+	assert.Equal(t, []SegmentResult{}, doc.Result.Segments)
+
+	// The next invocation reads the cache, and doesn't refresh a fresh one.
+	Start(Options{Settings: s, Overrides: map[string]Override{"test_bool": {Name: "test_bool", Enabled: true}}})
+	assert.Equal(t, int32(0), spawns.Load())
+	assert.Equal(t, 50, testValue.Get())
+	assert.True(t, testBool.Enabled(), "an override wins over the cache")
+
+	byName := map[string]Flag{}
+	for _, f := range List() {
+		byName[f.Name] = f
+	}
+	assert.Equal(t, ReasonUserOverride, byName["test_bool"].Reason)
+	assert.Equal(t, "TARGETING_MATCH; segment=beta", byName["test_page_size"].Reason)
+	assert.Equal(t, ReasonLocalDefault, byName["loading_animation"].Reason)
+	assert.False(t, FetchedAt().IsZero())
+}
+
+func TestCacheOfAnotherEnvironmentIsIgnored(t *testing.T) {
+	spawns := isolate(t)
+	srv, _ := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+"]")
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	Start(Options{Settings: s, NoRefresh: true})
+	require.NoError(t, Refresh(context.Background(), &http.Client{}))
+
+	other := s
+	other.EnvironmentKey = "other-key"
+	Start(Options{Settings: other})
+	assert.Equal(t, 100, testValue.Get(), "another environment's evaluation doesn't apply")
+	assert.True(t, FetchedAt().IsZero())
+	assert.Equal(t, int32(1), spawns.Load())
+}
+
+func TestStaleCacheIsUsedAndRefreshed(t *testing.T) {
+	spawns := isolate(t)
+	srv, _ := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+"]")
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	Start(Options{Settings: s, NoRefresh: true})
+	require.NoError(t, Refresh(context.Background(), &http.Client{}))
+
+	// An upgrade changes the cli.version trait.
+	doc := readDocument()
+	doc.Context.Identity.Traits["cli.version"] = "v0.0.1"
+	require.NoError(t, writeDocument(doc))
+
+	Start(Options{Settings: s})
+	assert.Equal(t, 50, testValue.Get(), "a stale evaluation still applies until the refresh lands")
+	assert.Equal(t, int32(1), spawns.Load())
+}
+
+func TestFresh(t *testing.T) {
+	s := Settings{Enabled: true, SDKAPIURL: "https://sdk/", EnvironmentKey: "k"}
+	ctx := evaluationContext(s, "id")
+	now := time.Now()
+	doc := &Document{Context: ctx, Cache: CacheInfo{FetchedAt: now.Add(-time.Minute), SDKAPIURL: "https://sdk/"}}
+	assert.True(t, doc.fresh(ctx, "https://sdk/", now))
+	assert.False(t, doc.fresh(ctx, "https://other/", now))
+	assert.False(t, doc.fresh(ctx, "https://sdk/", now.Add(TTL)))
+	assert.False(t, doc.fresh(ctx, "https://sdk/", now.Add(-time.Hour)), "fetched in the future: the clock moved")
+	var missing *Document
+	assert.False(t, missing.fresh(ctx, "https://sdk/", now))
+}
+
+func TestRefreshInBackgroundHonoursLock(t *testing.T) {
+	isolate(t)
+	srv, bodies := sdkAPI(t, "[]")
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	Start(Options{Settings: s, NoRefresh: true})
+
+	unlock, err := lock()
+	require.NoError(t, err)
+	assert.ErrorIs(t, RefreshInBackground(context.Background(), &http.Client{}), errLocked)
+	assert.Empty(t, *bodies)
+	unlock()
+
+	require.NoError(t, RefreshInBackground(context.Background(), &http.Client{}))
+	assert.Len(t, *bodies, 1)
+	require.NoError(t, RefreshInBackground(context.Background(), &http.Client{}))
+	assert.Len(t, *bodies, 1, "fresh by now: nothing to do")
+}
+
+func TestAbandonedLockIsTakenOver(t *testing.T) {
+	isolate(t)
+	unlock, err := lock()
+	require.NoError(t, err)
+	_ = unlock // abandoned: never released
+	dir, err := cacheDir()
+	require.NoError(t, err)
+	old := time.Now().Add(-2 * lockTTL)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "flagsmith-on-flagsmith.lock"), old, old))
+	unlock, err = lock()
+	require.NoError(t, err)
+	unlock()
+}
+
+func TestRefreshDisabled(t *testing.T) {
+	isolate(t)
+	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "0"})})
+	assert.ErrorIs(t, Refresh(context.Background(), &http.Client{}), ErrDisabled)
+	assert.NoError(t, RefreshInBackground(context.Background(), &http.Client{}))
+}
+
+func TestInstallationIDReplacesGarbage(t *testing.T) {
+	isolate(t)
+	path, err := InstallationIDPath()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("not a uuid"), 0o600))
+	id, created, err := ensureInstallationID()
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Regexp(t, uuidPattern, id)
+}
+
+func TestNewUUID(t *testing.T) {
+	id := newUUID()
+	assert.Regexp(t, uuidPattern, id)
+	assert.Equal(t, byte('4'), id[14], "version 4")
+	assert.Contains(t, "89ab", string(id[19]), "RFC 4122 variant")
+}
+
+func TestOpenTelemetryNames(t *testing.T) {
+	assert.Equal(t, "x86", hostArch("386"))
+	assert.Equal(t, "arm32", hostArch("arm"))
+	assert.Equal(t, "amd64", hostArch("amd64"))
+	assert.Equal(t, "dragonflybsd", osType("dragonfly"))
+	assert.Equal(t, "darwin", osType("darwin"))
+}
+
+func TestCoerce(t *testing.T) {
+	i, ok := coerce[int](float64(3))
+	assert.True(t, ok)
+	assert.Equal(t, 3, i)
+	_, ok = coerce[int](3.5)
+	assert.False(t, ok)
+	_, ok = coerce[int]("3")
+	assert.False(t, ok)
+	s, ok := coerce[string]("x")
+	assert.True(t, ok)
+	assert.Equal(t, "x", s)
+}

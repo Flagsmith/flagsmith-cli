@@ -98,9 +98,20 @@ Reading works against any Flagsmith instance. Changing flags — `flag update`, 
 - `flagsmith auth status` — identity, organisations, credential source, token expiry.
 - `flagsmith auth token` — print the active Admin API credential for curl/scripts.
 - `flagsmith api <path>` — call any Flagsmith endpoint with the CLI's credentials applied (curl-like; `--sdk` for the SDK API, `-F`/`-f` fields).
+- `flagsmith self config` / `self flag list` / `self flag refresh` — the CLI's own feature flags: how they're evaluated, their state, and a refresh.
 
 ## Conventions
 
 - `--json` (or `FLAGSMITH_JSON_OUTPUT`) for machine-readable output; `--jq <expr>` to filter it.
 - Static credentials: `FLAGSMITH_API_KEY` (Admin API), `FLAGSMITH_ENVIRONMENT_KEY` (SDK). When self-hosting Flagsmith, append the host and port, doubling `-` and writing `.` and `:` as `_`: `https://flagsmith-staging.com:8000` reads `FLAGSMITH_API_KEY_flagsmith__staging_com_8000`.
 - Self-hosted: `--api-url` or `FLAGSMITH_API_URL`.
+
+## Feature flags
+
+The CLI rolls out some of its features with Flagsmith. Flags are read from a local cache and refreshed in the background, so they never slow a command down; the first run prints a notice. The CLI sends an anonymous installation ID, the CLI version, OS and architecture.
+
+- `DO_NOT_TRACK=1` or `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — never fetch flags: defaults and overrides only.
+- `FLAGSMITH_ON_FLAGSMITH_OVERRIDES='name,-name,name=value'` or `--self-flag name=value` — override any flag locally.
+- `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL`, `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` — evaluate the CLI's flags on a Flagsmith instance and environment of your own.
+
+See `flagsmith self --help`.

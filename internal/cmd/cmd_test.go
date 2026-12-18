@@ -89,6 +89,7 @@ func resetFlags() {
 	apiRawFields = nil
 	evalTraitFlags = nil
 	flagWeightFlags = nil
+	selfFlagOverrides = nil
 }
 
 // setEnvCred exports a credential variable host-scoped to url, as a
