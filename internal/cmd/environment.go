@@ -147,7 +147,7 @@ var environmentUpdateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		body := envBodyFromFlags(cmd)
 		if len(body) == 0 {
-			return usageErrorf("nothing to update — pass --name, --description, or a setting flag")
+			return missingInputErrorf("nothing to update — pass --name, --description, or a setting flag")
 		}
 		cred, projectID, err := projectScopedContext(cmd)
 		if err != nil {
@@ -342,7 +342,7 @@ var environmentKeyDeleteCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		keyID, err := strconv.Atoi(args[1])
 		if err != nil {
-			return usageErrorf("key id must be a number, got %q", args[1])
+			return invalidValueErrorf("key id must be a number, got %q", args[1])
 		}
 		cred, projectID, err := projectScopedContext(cmd)
 		if err != nil {

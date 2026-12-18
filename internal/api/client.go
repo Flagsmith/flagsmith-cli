@@ -16,6 +16,7 @@ import (
 	"github.com/blang/semver/v4"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/bug"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/httpx"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/version"
 )
@@ -329,6 +330,10 @@ type statusError struct {
 	url       string
 }
 
+// Code is the API's machine-readable code for the error, "" when the response
+// carried none.
+func (e *statusError) Code() string { return e.errorCode }
+
 func (e *statusError) Error() string {
 	if e.message != "" {
 		return fmt.Sprintf("%s %s returned %s: %s", e.method, e.url, e.status, e.message)
@@ -441,6 +446,9 @@ type planLimited struct {
 
 func (e *planLimited) Error() string        { return e.msg }
 func (e *planLimited) Is(target error) bool { return target == e.target }
+
+// Code is the code of the sentinel it matches.
+func (e *planLimited) Code() string { return errcode.Of(e.target) }
 
 // sendJSON issues a request with an optional JSON body and decodes an optional
 // JSON response. It treats any non-2xx status as an error.
@@ -955,7 +963,7 @@ func (c *Client) DeleteSegmentOverride(ctx context.Context, environmentKey strin
 }
 
 // ErrNoSuchOverride is returned when a flag serves a segment nothing of its own.
-var ErrNoSuchOverride = errors.New("no override exists for that segment")
+var ErrNoSuchOverride = errcode.New("no_such_override", "no override exists for that segment")
 
 // changeRequestCode is the error code update-flag returns when it refuses a
 // write outright, alongside a 409.
@@ -1011,22 +1019,22 @@ func (c *Client) unsupportedFlagWrite(ctx context.Context) error {
 // ErrFlagWritesUnsupported marks an instance without the update-flag endpoints,
 // which every flag mutation needs. Reads are unaffected: they use endpoints that
 // have been there all along.
-var ErrFlagWritesUnsupported = fmt.Errorf("changing flags needs Flagsmith %s or newer", MinFlagWriteVersion)
+var ErrFlagWritesUnsupported = errcode.Errorf("flag_writes_unsupported", "changing flags needs Flagsmith %s or newer", MinFlagWriteVersion)
 
 // ErrWorkflowGated is returned when update-flag refuses because the environment
 // has change-request workflows enabled.
-var ErrWorkflowGated = fmt.Errorf("this environment uses change-request workflows; direct updates are disabled")
+var ErrWorkflowGated = errcode.New("workflow_gated", "this environment uses change-request workflows; direct updates are disabled")
 
 // ErrPlanGated marks a self-serve plan limit a user lifts by upgrading — seats,
 // a payment problem, or no subscription. The error's own message is the API's
 // specific reason.
-var ErrPlanGated = errors.New("not available on your organisation's current plan")
+var ErrPlanGated = errcode.New("plan_gated", "not available on your organisation's current plan")
 
 // ErrQuotaExceeded marks a resource cap that is raised on request rather than by
 // self-serve upgrade — the feature, segment, and segment-override limits, which
 // enterprise plans can relax. Telling the two apart is by message text only (see
 // classifyLimit); Flagsmith ships no machine-readable error code.
-var ErrQuotaExceeded = errors.New("resource limit reached on your organisation's current plan")
+var ErrQuotaExceeded = errcode.New("quota_exceeded", "resource limit reached on your organisation's current plan")
 
 // Environment carries the curated fields plus the raw API item, so JSON output
 // mirrors the server's full field set. Identified by APIKey, not id.

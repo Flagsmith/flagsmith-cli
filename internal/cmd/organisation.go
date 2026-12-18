@@ -162,7 +162,7 @@ var organisationUpdateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		body := orgBodyFromFlags(cmd)
 		if len(body) == 0 {
-			return usageErrorf("nothing to update — pass --name, --force-2fa, or --webhook-email")
+			return missingInputErrorf("nothing to update — pass --name, --force-2fa, or --webhook-email")
 		}
 		_, cred, err := credentialContext(cmd)
 		if err != nil {

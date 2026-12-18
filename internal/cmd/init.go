@@ -207,7 +207,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	default:
 		if !interactive() {
 			return withHint(
-				usageErrorf("no TTY and no --project/--create-project given"),
+				missingInputErrorf("no TTY and no --project/--create-project given"),
 				"Non-interactively: flagsmith init --project <id> | --create-project <name> [--environment <key>] --yes")
 		}
 		org, ambiguous, err := resolveOrganisation(cmd, pc, cred, names)

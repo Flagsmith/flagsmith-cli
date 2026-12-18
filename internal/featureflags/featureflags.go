@@ -3,8 +3,14 @@ package featureflags
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 )
 
 // Reasons for a flag resolved locally, alongside those the SDK API reports.
@@ -13,10 +19,18 @@ const (
 	ReasonUserOverride = "USER_OVERRIDE"
 )
 
-// Notice is printed once, when the installation ID is created.
-const Notice = `We roll out some of the CLI’s features with Flagsmith. It sends an anonymous
-installation ID, the CLI version, OS and architecture, and the ID of the Flagsmith
-organisation in use. Set DO_NOT_TRACK=1 to opt out. Details: flagsmith self config
+// Notice is printed once per installation, and again once whenever it says
+// something new: see noticeVersion.
+const Notice = `We roll out some of the CLI’s features with Flagsmith,
+and use its events API for anonymised telemetry.
+The CLI sends an anonymous installation ID (not a machine ID!)
+along with general information on the CLI version, platform,
+and command invoked.
+Opt out with DO_NOT_TRACK=1, or FLAGSMITH_ON_FLAGSMITH_ENABLED=false.
+Check details with these commands:
+
+  flagsmith self config
+  flagsmith self telemetry inspect
 `
 
 // state is what flags resolve against during one invocation.
@@ -56,15 +70,17 @@ type Options struct {
 func Start(opts Options) {
 	s := &state{settings: opts.Settings, overrides: opts.Overrides}
 	defer func() { active.Store(s) }()
+	noted.Store(0)
 	if !s.settings.Enabled {
 		return
 	}
-	id, created, err := ensureInstallationID()
+	id, _, err := ensureInstallationID()
 	if err != nil {
 		return
 	}
-	if created && opts.Notice != nil {
+	if opts.Notice != nil && !noticeSeen() {
 		fmt.Fprint(opts.Notice, Notice)
+		markNoticeSeen()
 	}
 	s.installationID = id
 	doc := readDocument()
@@ -132,3 +148,41 @@ func FetchedAt() time.Time {
 // InstallationID is this invocation's installation ID; "" when Flagsmith on
 // Flagsmith is disabled.
 func InstallationID() string { return current().installationID }
+
+// noticeVersion is the version of Notice. Bump it whenever Notice says
+// something new, so installations that saw an older one see it once more.
+// Installations from before it was versioned saw version 1.
+const noticeVersion = 2
+
+// noticePath records the version of the notice this installation last saw. It
+// lives with the installation ID, in the config directory, so clearing caches
+// doesn't show the notice again.
+func noticePath() (string, error) {
+	path, err := InstallationIDPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), "notice"), nil
+}
+
+// noticeSeen reports whether this installation has seen the current notice.
+func noticeSeen() bool {
+	path, err := noticePath()
+	if err != nil {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	return err == nil && v >= noticeVersion
+}
+
+// markNoticeSeen records that the current notice was shown. A failure shows it
+// again next time, which beats not showing it at all.
+func markNoticeSeen() {
+	if path, err := noticePath(); err == nil {
+		_ = atomicfile.Write(path, []byte(strconv.Itoa(noticeVersion)+"\n"))
+	}
+}

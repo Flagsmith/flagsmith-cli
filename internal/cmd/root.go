@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/auth"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/httpx"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/output"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/version"
 )
@@ -107,13 +108,69 @@ func outputOpts() output.Options {
 }
 
 // usageError is a missing/invalid input a prompt would have collected
-// interactively; it exits with code 2.
-type usageError struct{ msg string }
+// interactively; it exits with code 2. Its code says which, for telemetry.
+type usageError struct {
+	msg  string
+	code string
+}
 
 func (e *usageError) Error() string { return e.msg }
 
+// Code is the usage error's code: one of the codes below.
+func (e *usageError) Code() string { return e.code }
+
+// Usage error codes.
+const (
+	codeUnknownFlag         = "unknown_flag"
+	codeMissingFlagValue    = "missing_flag_value"
+	codeInvalidValue        = "invalid_value"
+	codeMissingRequiredFlag = "missing_required_flag"
+	// codeInvalidArgs is arguments and flags that don't fit together: the
+	// wrong number of arguments, flags that exclude each other.
+	codeInvalidArgs = "invalid_args"
+	// codeMissingInput is input a command needs and wasn't given: nothing to
+	// update, no TTY to prompt on.
+	codeMissingInput = "missing_input"
+)
+
+// usageErrorf is a usage error of arguments and flags that don't fit together.
 func usageErrorf(format string, a ...any) error {
-	return &usageError{msg: fmt.Sprintf(format, a...)}
+	return &usageError{msg: fmt.Sprintf(format, a...), code: codeInvalidArgs}
+}
+
+// invalidValueErrorf is a usage error of a value that isn't valid.
+func invalidValueErrorf(format string, a ...any) error {
+	return &usageError{msg: fmt.Sprintf(format, a...), code: codeInvalidValue}
+}
+
+// missingInputErrorf is a usage error of input a command needs and lacks.
+func missingInputErrorf(format string, a ...any) error {
+	return &usageError{msg: fmt.Sprintf(format, a...), code: codeMissingInput}
+}
+
+// flagUsageError classifies a flag-parse failure from pflag.
+func flagUsageError(err error) error {
+	var (
+		notExist      *pflag.NotExistError
+		valueRequired *pflag.ValueRequiredError
+		invalidValue  *pflag.InvalidValueError
+	)
+	code := codeInvalidArgs
+	switch {
+	case errors.As(err, &notExist):
+		code = codeUnknownFlag
+	case errors.As(err, &valueRequired):
+		code = codeMissingFlagValue
+	case errors.As(err, &invalidValue):
+		code = codeInvalidValue
+	}
+	return &usageError{msg: err.Error(), code: code}
+}
+
+// argsUsageError is a positional-argument failure from cobra: the wrong
+// number of arguments.
+func argsUsageError(err error) error {
+	return &usageError{msg: err.Error(), code: codeInvalidArgs}
 }
 
 var rootCmd = &cobra.Command{
@@ -181,11 +238,31 @@ func Root() *cobra.Command {
 	return rootCmd
 }
 
+// Execute runs the CLI on the process's arguments, and exits with its code.
 func Execute() {
+	if _, code, _ := execute(); code != 0 {
+		os.Exit(code)
+	}
+}
+
+// execute runs one invocation as Execute does: it reports any error, records
+// the invocation's telemetry event, and starts a background sender when there
+// are events to send. It returns the command that ran (or failed to parse),
+// the exit code, and the error.
+func execute() (*cobra.Command, int, error) {
 	prepare()
+	start, requests := time.Now(), httpx.Requests()
+	// State a previous in-process invocation may have left.
+	apiURL, featureFlagsStarted = "", false
+	stdout := &countingWriter{w: rootCmd.OutOrStdout()}
+	rootCmd.SetOut(stdout)
+	defer rootCmd.SetOut(stdout.w)
+
 	// ExecuteC returns the command that actually ran (or failed to parse), so a
-	// usageError can print the nearest command's usage — not the root's.
-	cmd, err := rootCmd.ExecuteC()
+	// usageError can print the nearest command's usage — not the root's. A
+	// fresh context, as the root's may be the deadline an earlier in-process
+	// invocation installed and cancelled.
+	cmd, err := rootCmd.ExecuteContextC(context.Background())
 	if cancelTimeout != nil {
 		cancelTimeout()
 		cancelTimeout = nil
@@ -194,10 +271,9 @@ func Execute() {
 	if err != nil {
 		code = reportError(cmd, err)
 	}
+	recordCommand(cmd, err, code, start, requests, stdout)
 	sendTelemetryLater(cmd)
-	if code != 0 {
-		os.Exit(code)
-	}
+	return cmd, code, err
 }
 
 // reportError renders an error's hint and, for incorrect-input (exit 2) errors,
@@ -235,7 +311,7 @@ func usageArgs(cmd *cobra.Command) {
 	if inner := cmd.Args; inner != nil {
 		cmd.Args = func(c *cobra.Command, args []string) error {
 			if err := inner(c, args); err != nil {
-				return &usageError{msg: err.Error()}
+				return argsUsageError(err)
 			}
 			return nil
 		}
@@ -275,7 +351,7 @@ func init() {
 	// Flag-parse failures (unknown flag, missing value, bad value) are usage
 	// errors. Set on the root; cobra walks up to it for every subcommand.
 	rootCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
-		return &usageError{msg: err.Error()}
+		return flagUsageError(err)
 	})
 
 	// Hidden alias: --api for --api-url.

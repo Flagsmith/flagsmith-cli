@@ -282,6 +282,32 @@ func TestStartFirstRun(t *testing.T) {
 	assert.Equal(t, int32(1), spawns.Load(), "within the backoff: no second refresh")
 }
 
+func TestNoticeIsShownAgainWhenItChanges(t *testing.T) {
+	isolate(t)
+	s := settings(t, nil)
+	// An installation from before the notice was versioned: it has an ID, and
+	// saw the notice that came with it.
+	path, err := InstallationIDPath()
+	require.NoError(t, err)
+	require.NoError(t, atomicfile.Write(path, []byte(newUUID()+"\n")))
+
+	var notice strings.Builder
+	Start(Options{Settings: s, Notice: &notice})
+	assert.Equal(t, Notice, notice.String(), "the new notice is shown")
+
+	notice.Reset()
+	Start(Options{Settings: s, Notice: &notice})
+	assert.Empty(t, notice.String(), "once")
+
+	marker, err := noticePath()
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(marker))
+	Start(Options{Settings: settings(t, map[string]string{EnvDoNotTrack: "1"}), Notice: &notice})
+	assert.Empty(t, notice.String(), "an opted-out CLI says nothing")
+	Start(Options{Settings: s})
+	assert.NoFileExists(t, marker, "a background process, which has nowhere to show it, doesn't count it as seen")
+}
+
 func TestRefreshAndResolve(t *testing.T) {
 	spawns := isolate(t)
 	srv, bodies := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+","+
@@ -498,8 +524,15 @@ func TestOrganisationTrait(t *testing.T) {
 
 	Start(Options{Settings: s, NoRefresh: true})
 	assert.NotContains(t, traits(s), "organisation.id", "no organisation worked with yet")
+	assert.Zero(t, NotedOrganisation())
 	NoteOrganisation(13)
 	assert.Equal(t, 13, traits(s)["organisation.id"])
+	assert.Equal(t, 13, NotedOrganisation(), "this invocation's organisation")
+
+	Start(Options{Settings: s, NoRefresh: true})
+	assert.Zero(t, NotedOrganisation(), "the next invocation hasn't noted one yet")
+	NoteOrganisation(13)
+	assert.Equal(t, 13, NotedOrganisation(), "even when it is the one noted before")
 
 	other := s
 	other.SDKAPIURL = "https://flagsmith.acme.com/api/v1/"
@@ -581,11 +614,11 @@ func TestNewUUID(t *testing.T) {
 }
 
 func TestOpenTelemetryNames(t *testing.T) {
-	assert.Equal(t, "x86", hostArch("386"))
-	assert.Equal(t, "arm32", hostArch("arm"))
-	assert.Equal(t, "amd64", hostArch("amd64"))
-	assert.Equal(t, "dragonflybsd", osType("dragonfly"))
-	assert.Equal(t, "darwin", osType("darwin"))
+	assert.Equal(t, "x86", HostArch("386"))
+	assert.Equal(t, "arm32", HostArch("arm"))
+	assert.Equal(t, "amd64", HostArch("amd64"))
+	assert.Equal(t, "dragonflybsd", OSType("dragonfly"))
+	assert.Equal(t, "darwin", OSType("darwin"))
 }
 
 func TestCoerce(t *testing.T) {

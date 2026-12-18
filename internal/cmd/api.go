@@ -162,14 +162,14 @@ func parseFields() (map[string]any, error) {
 	for _, f := range apiFieldFlags {
 		k, v, ok := strings.Cut(f, "=")
 		if !ok {
-			return nil, usageErrorf("invalid field %q (want key=value)", f)
+			return nil, invalidValueErrorf("invalid field %q (want key=value)", f)
 		}
 		fields[k] = typedFieldValue(v)
 	}
 	for _, f := range apiRawFields {
 		k, v, ok := strings.Cut(f, "=")
 		if !ok {
-			return nil, usageErrorf("invalid raw field %q (want key=value)", f)
+			return nil, invalidValueErrorf("invalid raw field %q (want key=value)", f)
 		}
 		fields[k] = v
 	}
@@ -201,7 +201,7 @@ func parseHeaders(raw []string) (http.Header, error) {
 	for _, item := range raw {
 		k, v, ok := strings.Cut(item, ":")
 		if !ok {
-			return nil, usageErrorf("invalid header %q (want 'Name: value')", item)
+			return nil, invalidValueErrorf("invalid header %q (want 'Name: value')", item)
 		}
 		h.Add(strings.TrimSpace(k), strings.TrimSpace(v))
 	}
