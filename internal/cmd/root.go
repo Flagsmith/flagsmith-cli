@@ -190,10 +190,14 @@ func Execute() {
 		cancelTimeout()
 		cancelTimeout = nil
 	}
-	if err == nil {
-		return
+	code := 0
+	if err != nil {
+		code = reportError(cmd, err)
 	}
-	os.Exit(reportError(cmd, err))
+	sendTelemetryLater(cmd)
+	if code != 0 {
+		os.Exit(code)
+	}
 }
 
 // reportError renders an error's hint and, for incorrect-input (exit 2) errors,
