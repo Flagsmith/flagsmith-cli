@@ -18,6 +18,7 @@ import (
 
 	flagsmith "github.com/Flagsmith/flagsmith-go-client/v5"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/detach"
 )
 
@@ -61,7 +62,7 @@ func maybeSpawnRefresh(key string) {
 			return
 		}
 	}
-	if err := writeFileAtomic(marker, []byte(key)); err != nil {
+	if err := atomicfile.Write(marker, []byte(key)); err != nil {
 		return
 	}
 	if err := Spawn(); err != nil {
