@@ -115,6 +115,11 @@ func TestLoadSettings(t *testing.T) {
 			wantErr: `FLAGSMITH_ON_FLAGSMITH_ENABLED="maybe" is not a boolean`,
 		},
 		{
+			name:    "not a URL",
+			env:     map[string]string{EnvSDKAPIURL: "edge.api.flagsmith.com"},
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com/" is not an http(s) URL`,
+		},
+		{
 			name:    "server-side key",
 			env:     map[string]string{EnvEnvironmentKey: "ser.secret"},
 			wantErr: "server-side key",

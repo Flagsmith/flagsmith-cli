@@ -2,6 +2,7 @@ package featureflags
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -81,6 +82,15 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
 	}
 
+	if s.SDKAPIURL != "/" {
+		if u, err := url.Parse(s.SDKAPIURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			name := EnvSDKAPIURL
+			if s.SDKAPIURLSource == SourceDefault {
+				name = "the built-in SDK API URL"
+			}
+			return s, fmt.Errorf("%s=%q is not an http(s) URL", name, s.SDKAPIURL)
+		}
+	}
 	switch {
 	case s.SDKAPIURL == "/" || s.EnvironmentKey == "":
 		// Only a build can leave these empty; there is nothing to fetch from.
