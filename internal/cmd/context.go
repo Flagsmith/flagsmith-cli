@@ -195,5 +195,9 @@ func applyContext(cmd *cobra.Command) (*projectContext, error) {
 	for _, w := range pc.Warnings {
 		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", w)
 	}
+	// Organisation commands name their target; they note it themselves.
+	if id, ok := pc.Organisation.Value.(int); ok && !isOrganisationCommand(cmd) {
+		noteOrganisation(id)
+	}
 	return pc, nil
 }

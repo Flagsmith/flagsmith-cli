@@ -125,6 +125,7 @@ var rootCmd = &cobra.Command{
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		resetCredentialCache()
 		initPrompts(cmd)
+		startFeatureFlags(cmd)
 		// Give the command a sane overall deadline so a stuck network call
 		// fails instead of hanging. Long-running commands (browser login) opt
 		// out; cancellation via the parent context still propagates. The parent

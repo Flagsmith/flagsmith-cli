@@ -206,11 +206,6 @@ func renderEvaluation(cmd *cobra.Command, sdkURL string, views []evalView, singl
 				"Warning: no flags to hydrate from — an SDK given this state will wait for a fetch")
 		}
 	}
-	var anyReason, anyVariant bool
-	for _, v := range views {
-		anyReason = anyReason || v.Reason != ""
-		anyVariant = anyVariant || v.Variant != ""
-	}
 	opts := outputOpts()
 	opts.JSON = opts.JSON || evalJSFlag
 	return output.Render(cmd.OutOrStdout(), doc, opts, func(w io.Writer) error {
@@ -233,29 +228,40 @@ func renderEvaluation(cmd *cobra.Command, sdkURL string, views []evalView, singl
 			fmt.Fprintln(w, "No flags.")
 			return nil
 		}
-		headers := []string{"FEATURE", "ENABLED", "VALUE"}
-		if anyVariant {
-			headers = append(headers, "VARIANT")
-		}
-		if anyReason {
-			headers = append(headers, "REASON")
-		}
-		rows := make([][]string, len(views))
-		for i, v := range views {
-			rows[i] = []string{v.Feature, boolState(v.Enabled), truncateValue(valueDisplay(v.Value))}
-			if anyVariant {
-				rows[i] = append(rows[i], v.Variant)
-			}
-			if anyReason {
-				rows[i] = append(rows[i], v.Reason)
-			}
-		}
-		if err := output.Table(w, headers, rows); err != nil {
+		if err := evalTable(w, views); err != nil {
 			return err
 		}
 		fmt.Fprintf(w, "\n%d %s\n", len(views), plural(len(views), "flag", "flags"))
 		return nil
 	})
+}
+
+// evalTable writes resolved flags as the evaluate table: VARIANT and REASON
+// columns appear only when some flag has one.
+func evalTable(w io.Writer, views []evalView) error {
+	var anyReason, anyVariant bool
+	for _, v := range views {
+		anyReason = anyReason || v.Reason != ""
+		anyVariant = anyVariant || v.Variant != ""
+	}
+	headers := []string{"FEATURE", "ENABLED", "VALUE"}
+	if anyVariant {
+		headers = append(headers, "VARIANT")
+	}
+	if anyReason {
+		headers = append(headers, "REASON")
+	}
+	rows := make([][]string, len(views))
+	for i, v := range views {
+		rows[i] = []string{v.Feature, boolState(v.Enabled), truncateValue(valueDisplay(v.Value))}
+		if anyVariant {
+			rows[i] = append(rows[i], v.Variant)
+		}
+		if anyReason {
+			rows[i] = append(rows[i], v.Reason)
+		}
+	}
+	return output.Table(w, headers, rows)
 }
 
 // evaluateFlags resolves the environment's flags over the SDK API: the

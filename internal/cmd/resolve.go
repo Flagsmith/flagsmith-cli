@@ -230,7 +230,12 @@ func resolveProjectID(cmd *cobra.Command, pc *projectContext, cred *activeCreden
 
 // resolveOrganisationID turns the organisation reference (an id or a name)
 // into an id, defaulting to the sole organisation when unset.
-func resolveOrganisationID(cmd *cobra.Command, pc *projectContext, cred *activeCredential) (int, error) {
+func resolveOrganisationID(cmd *cobra.Command, pc *projectContext, cred *activeCredential) (id int, err error) {
+	defer func() {
+		if err == nil {
+			noteOrganisation(id)
+		}
+	}()
 	if id, ok := pc.Organisation.Value.(int); ok {
 		return id, nil
 	}

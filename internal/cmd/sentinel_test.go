@@ -13,6 +13,7 @@ import (
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/auth"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/bug"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/config"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/prompt"
 )
 
@@ -37,6 +38,7 @@ func TestEverySentinelHasAHintDecision(t *testing.T) {
 		"auth.ErrNotMasterKey":         auth.ErrNotMasterKey,
 		"bug.ErrUnexpected":            bug.ErrUnexpected,
 		"config.ErrServerSideKey":      config.ErrServerSideKey,
+		"featureflags.ErrDisabled":     featureflags.ErrDisabled,
 		"prompt.ErrCancelled":          prompt.ErrCancelled,
 	}
 
