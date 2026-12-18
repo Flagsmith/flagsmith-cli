@@ -14,7 +14,7 @@ const (
 )
 
 // Notice is printed once, when the installation ID is created.
-const Notice = `The Flagsmith CLI uses Flagsmith to roll out features. It sends an anonymous
+const Notice = `We roll out some of the CLI’s features with Flagsmith. It sends an anonymous
 installation ID, the CLI version, OS and architecture, and the ID of the Flagsmith
 organisation in use. Set DO_NOT_TRACK=1 to opt out. Details: flagsmith self config
 `
