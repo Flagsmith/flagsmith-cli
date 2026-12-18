@@ -62,15 +62,11 @@ func startFeatureFlags(cmd *cobra.Command) {
 
 const selfLong = `Inspect and manage the Flagsmith CLI itself.
 
-The CLI rolls out some of its features with Flagsmith, evaluated for this
-installation as the identity cli.<installation ID>, with the traits
-cli.version, cli.os.type, cli.host.arch and, once a command has worked with a
-Flagsmith SaaS organisation, organisation.id. Flags are read from a local cache
-and refreshed in the background, so they never slow a command down.
+We roll out some of the CLI’s features with Flagsmith.
+CLI's own feature flags are read from a local cache and refreshed in the background.
 
 Override any of the CLI's feature flags with a comma-separated list, in the
-spirit of GODEBUG — name enables, -name disables, name=value enables with a
-value: a JSON number, true, false, null or "string", else the text as a string:
+spirit of GODEBUG:
 
     FLAGSMITH_ON_FLAGSMITH_OVERRIDES=loading_animation flagsmith ...
     flagsmith --self-flag -loading_animation ...
@@ -79,13 +75,10 @@ flagsmith self flag list shows every flag the CLI knows.
 
 Configuration:
 
-    FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags: defaults
-                                            and overrides only
+    FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags
     FLAGSMITH_ON_FLAGSMITH_SDK_API_URL      the SDK API to fetch flags from
     FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the client-side key to fetch flags with
-    DO_NOT_TRACK                            1 to never fetch flags, like
-                                            FLAGSMITH_ON_FLAGSMITH_ENABLED=false;
-                                            either one opts out`
+    DO_NOT_TRACK                            1 to never fetch flags`
 
 var selfCmd = &cobra.Command{
 	Use:   "self",
