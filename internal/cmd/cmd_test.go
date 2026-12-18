@@ -8641,6 +8641,33 @@ func TestUnscopedCredentialIsReportedAsIgnored(t *testing.T) {
 	})
 }
 
+func TestLoginIssuerMismatch(t *testing.T) {
+	// Given
+	isolateStorage(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/oauth-authorization-server" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"issuer":"http://localhost:8000",
+			"authorization_endpoint":"http://localhost:8080/oauth/authorize/",
+			"token_endpoint":"http://localhost:8000/o/token/"}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	// When
+	out, err := run("", "login", "--api-url", srv.URL, "--no-browser")
+
+	// Then
+	if err == nil {
+		t.Fatal("login accepted metadata for a different issuer")
+	}
+	for _, want := range []string{"http://localhost:8000", srv.URL, "FLAGSMITH_API_URL", "FLAGSMITH_FRONTEND_URL", scopedEnvName(envAPIKey, srv.URL)} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output = %q, want it to mention %q", out, want)
+		}
+	}
+}
+
 func TestLoginFailsClosedWithoutKeychain(t *testing.T) {
 	// Given
 	isolateStorage(t)
