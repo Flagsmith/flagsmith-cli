@@ -2,6 +2,9 @@ package featureflags
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -36,36 +39,46 @@ var ErrDisabled = errors.New("the CLI's own feature flags are disabled")
 // replace it.
 var Spawn = spawnDetached
 
-// maybeSpawnRefresh starts a background refresh unless one was attempted within
-// the backoff. The attempt is recorded before spawning, so invocations
-// started together spawn one refresh between them, near enough; the refresh's
-// lock settles the rest.
-func maybeSpawnRefresh() {
+// maybeSpawnRefresh starts a background refresh for ctx unless one was
+// attempted for the same context within the backoff: the backoff is per
+// context, so a changed SDK API, environment or trait refreshes straight away.
+// The attempt is recorded before spawning, so invocations started together
+// spawn one refresh between them, near enough; the refresh's lock settles the
+// rest.
+func maybeSpawnRefresh(key string) {
 	dir, err := cacheDir()
 	if err != nil {
 		return
 	}
 	marker := attemptMarker(dir)
 	if fi, err := os.Stat(marker); err == nil && time.Since(fi.ModTime()) < Backoff {
+		if raw, err := os.ReadFile(marker); err == nil && string(raw) == key {
+			return
+		}
+	}
+	if err := writeFileAtomic(marker, []byte(key)); err != nil {
 		return
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
-	}
-	if err := os.WriteFile(marker, nil, 0o600); err != nil {
-		return
-	}
-	now := time.Now()
-	_ = os.Chtimes(marker, now, now) // WriteFile leaves an existing empty file's mtime alone
 	if err := Spawn(); err != nil {
 		// Nothing was attempted, so nothing to back off from.
 		_ = os.Remove(marker)
 	}
 }
 
-// attemptMarker is the file whose mtime records the last background refresh
-// attempted. A successful refresh removes it: the backoff is for failures, and
-// a context that changes after a success deserves a refresh straight away.
+// contextKey identifies an evaluation context and where it is sent, for the
+// backoff.
+func contextKey(ctx EvaluationContext, sdkAPIURL string) string {
+	raw, _ := json.Marshal(struct {
+		Context   any    `json:"context"`
+		SDKAPIURL string `json:"sdkApiUrl"`
+	}{normalise(ctx), sdkAPIURL})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// attemptMarker records the last background refresh attempted: its mtime is
+// when, its content the context it was for. A successful refresh removes it:
+// the backoff is for failures.
 func attemptMarker(cacheDir string) string {
 	return filepath.Join(cacheDir, "flagsmith-on-flagsmith.attempt")
 }

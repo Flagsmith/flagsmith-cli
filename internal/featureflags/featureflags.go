@@ -71,10 +71,11 @@ func Start(opts Options) {
 	if doc.matches(s.settings, Identifier(id)) {
 		s.doc = doc
 	}
-	if opts.NoRefresh || s.doc.fresh(evaluationContext(s.settings, id), s.settings.SDKAPIURL, time.Now()) {
+	evalCtx := evaluationContext(s.settings, id)
+	if opts.NoRefresh || s.doc.fresh(evalCtx, s.settings.SDKAPIURL, time.Now()) {
 		return
 	}
-	maybeSpawnRefresh()
+	maybeSpawnRefresh(contextKey(evalCtx, s.settings.SDKAPIURL))
 }
 
 // Flag is a flag as resolved for this invocation.

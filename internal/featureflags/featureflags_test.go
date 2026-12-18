@@ -227,6 +227,21 @@ func TestSuccessfulRefreshLiftsTheBackoff(t *testing.T) {
 	assert.Equal(t, int32(2), spawns.Load(), "no backoff after a success")
 }
 
+func TestBackoffIsPerContext(t *testing.T) {
+	spawns := isolate(t)
+	s := settings(t, nil)
+	Start(Options{Settings: s})
+	Start(Options{Settings: s})
+	require.Equal(t, int32(1), spawns.Load(), "the same context backs off")
+
+	// The refresh failed, say, and then the context changes.
+	s.EnvironmentKey = "other-key"
+	Start(Options{Settings: s})
+	assert.Equal(t, int32(2), spawns.Load(), "another context doesn't wait out the backoff")
+	Start(Options{Settings: s})
+	assert.Equal(t, int32(2), spawns.Load(), "and backs off in turn")
+}
+
 func TestStartDisabled(t *testing.T) {
 	spawns := isolate(t)
 	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})
