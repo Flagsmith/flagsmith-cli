@@ -22,7 +22,9 @@ import (
 func enableSelfFlags(t *testing.T, status int, flags string) (served, spawned *atomic.Int32) {
 	t.Helper()
 	isolateStorage(t)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
+	cache := filepath.Join(t.TempDir(), "cache")
+	t.Setenv("XDG_CACHE_HOME", cache) // Linux
+	t.Setenv("LocalAppData", cache)   // Windows; macOS uses $HOME, isolated above
 	served, spawned = &atomic.Int32{}, &atomic.Int32{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		served.Add(1)
@@ -166,9 +168,11 @@ func TestSelfFlagRefreshBackground(t *testing.T) {
 
 func TestOrganisationIsNotedOnSaaSOnly(t *testing.T) {
 	enableSelfFlags(t, 200, "[]")
-	path := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "flagsmith", "flagsmith-on-flagsmith-organisation")
+	cacheDir, err := os.UserCacheDir()
+	require.NoError(t, err)
+	path := filepath.Join(cacheDir, "flagsmith", "flagsmith-on-flagsmith-organisation")
 
-	_, err := run("", "--api-url", "https://flagsmith.acme.com", "--organisation", "7", "config")
+	_, err = run("", "--api-url", "https://flagsmith.acme.com", "--organisation", "7", "config")
 	require.NoError(t, err)
 	assert.NoFileExists(t, path, "a self-hosted organisation means nothing to the CLI's own flags")
 
