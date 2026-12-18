@@ -18,7 +18,7 @@ type Override struct {
 
 // ParseOverrides reads overrides in the spirit of GODEBUG: a comma-separated
 // list where `name` enables a flag, `-name` disables it, and `name=value`
-// enables it with a value — parsed as JSON when it is valid JSON, else taken as
+// enables it with a value — a JSON scalar when it parses as one, else taken as
 // a string. Later entries win. Malformed entries and unknown flags produce
 // warnings, never errors: an override is a local experiment, and must not break
 // a command.

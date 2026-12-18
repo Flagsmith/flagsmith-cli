@@ -67,7 +67,7 @@ and refreshed in the background, so they never slow a command down.
 
 Override any of the CLI's feature flags with a comma-separated list, in the
 spirit of GODEBUG — name enables, -name disables, name=value enables with a
-value (JSON if valid, else a string):
+value: a JSON number, true, false, null or "string", else the text as a string:
 
     FLAGSMITH_ON_FLAGSMITH_OVERRIDES='loading_animation,-other_flag,page_size=50'
     flagsmith --self-flag loading_animation --self-flag page_size=50 ...
