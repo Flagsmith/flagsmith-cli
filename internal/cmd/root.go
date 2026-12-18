@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/auth"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/httpx"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/output"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/version"
 )
@@ -180,6 +182,9 @@ var rootCmd = &cobra.Command{
 	// (matters in-process, where rootCmd is reused across Execute calls).
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		resetCredentialCache()
+		if cmd.Name() != "help" {
+			attachStdout(cmd)
+		}
 		initPrompts(cmd)
 		startFeatureFlags(cmd)
 		// Give the command a sane overall deadline so a stuck network call
@@ -237,11 +242,49 @@ func Root() *cobra.Command {
 	return rootCmd
 }
 
+// stdout counts what an invocation writes to stdout. It is attached as the
+// root's out writer only once a command runs or help is shown: until then
+// cobra sends its own messages — deprecation warnings, an unknown help topic —
+// to stderr, which an out writer would take over.
+var stdout *countingWriter
+
+func attachStdout(cmd *cobra.Command) {
+	if stdout != nil {
+		cmd.Root().SetOut(stdout)
+	}
+}
+
+// Execute runs the CLI on the process's arguments, and exits with its code.
 func Execute() {
+	if _, code, _ := execute(); code != 0 {
+		os.Exit(code)
+	}
+}
+
+// execute runs one invocation as Execute does: it reports any error, records
+// the invocation's telemetry event, and starts a background sender when there
+// are events to send. It returns the command that ran (or failed to parse),
+// the exit code, and the error.
+func execute() (*cobra.Command, int, error) {
 	prepare()
+	start, requests := time.Now(), httpx.Requests()
+	// State a previous in-process invocation may have left.
+	apiURL, featureFlagsStarted = "", false
+	// stdout is attached late, by attachStdout; stderr from the start.
+	stdout = &countingWriter{w: rootCmd.OutOrStdout()}
+	stderr := &countingWriter{w: rootCmd.ErrOrStderr()}
+	rootCmd.SetErr(stderr)
+	defer func(out io.Writer) {
+		rootCmd.SetOut(out)
+		rootCmd.SetErr(stderr.w)
+		stdout = nil
+	}(stdout.w)
+
 	// ExecuteC returns the command that actually ran (or failed to parse), so a
-	// usageError can print the nearest command's usage — not the root's.
-	cmd, err := rootCmd.ExecuteC()
+	// usageError can print the nearest command's usage — not the root's. A
+	// fresh context, as the root's may be the deadline an earlier in-process
+	// invocation installed and cancelled.
+	cmd, err := rootCmd.ExecuteContextC(context.Background())
 	if cancelTimeout != nil {
 		cancelTimeout()
 		cancelTimeout = nil
@@ -250,10 +293,9 @@ func Execute() {
 	if err != nil {
 		code = reportError(cmd, err)
 	}
+	recordCommand(cmd, err, code, start, requests, stdout, stderr)
 	sendTelemetryLater(cmd)
-	if code != 0 {
-		os.Exit(code)
-	}
+	return cmd, code, err
 }
 
 // reportError renders an error's hint and, for incorrect-input (exit 2) errors,
@@ -327,6 +369,11 @@ func init() {
 		"filter JSON output through a jq expression (implies --json)")
 
 	rootCmd.SetUsageTemplate(singleLineUsage(rootCmd.UsageTemplate()))
+	help := rootCmd.HelpFunc()
+	rootCmd.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		attachStdout(cmd)
+		help(cmd, args)
+	})
 
 	// Flag-parse failures (unknown flag, missing value, bad value) are usage
 	// errors. Set on the root; cobra walks up to it for every subcommand.
