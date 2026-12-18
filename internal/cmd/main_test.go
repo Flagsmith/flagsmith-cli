@@ -17,6 +17,7 @@ func TestMain(m *testing.M) {
 		featureflags.EnvOverrides,
 		featureflags.EnvSDKAPIURL,
 		featureflags.EnvEnvironmentKey,
+		featureflags.EnvEventsAPIURL,
 	} {
 		os.Unsetenv(name)
 	}

@@ -88,7 +88,7 @@ var selfCmd = &cobra.Command{
 
 var selfConfigCmd = &cobra.Command{
 	Use:     "config",
-	Short:   "Show how the CLI evaluates its own feature flags",
+	Short:   "Show how the CLI evaluates its own feature flags and sends telemetry",
 	Example: "  flagsmith self config",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -108,11 +108,13 @@ var selfConfigCmd = &cobra.Command{
 			InstallationID resolved `json:"installationId"`
 			SDKAPIURL      resolved `json:"sdkApiUrl"`
 			EnvironmentKey resolved `json:"environmentKey"`
+			EventsAPIURL   resolved `json:"eventsApiUrl"`
 			Enabled        resolved `json:"flagsmithOnFlagsmithEnabled"`
 		}{
 			installation,
 			resolved{Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
 			resolved{Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
+			resolved{Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
 			resolved{Value: settings.Enabled, Source: settings.EnabledSource},
 		}
 		return output.Render(cmd.OutOrStdout(), data, outputOpts(), func(w io.Writer) error {
@@ -124,6 +126,7 @@ var selfConfigCmd = &cobra.Command{
 				{Label: "Installation ID", Value: formatValue(installation), Source: installationSource},
 				{Label: "SDK API", Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
 				{Label: "Environment key", Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
+				{Label: "Events API", Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
 				{Label: "Flagsmith on Flagsmith", Value: enabled, Source: settings.EnabledSource},
 			})
 		})

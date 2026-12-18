@@ -52,6 +52,7 @@ func TestSelfConfig(t *testing.T) {
 	assert.Contains(t, out, featureflags.Notice, "the first run creates the installation ID, and says so")
 	assert.Regexp(t, `Installation ID\s+[0-9a-f-]{36}\s+.*installation-id`, out)
 	assert.Regexp(t, `Environment key\s+test-key\s+env`, out)
+	assert.Regexp(t, `Events API\s+https://events.api.flagsmith.com/\s+default`, out)
 	assert.Regexp(t, `Flagsmith on Flagsmith\s+enabled\s+env`, out)
 	assert.Equal(t, int32(1), spawned.Load(), "no cache yet: refresh in the background")
 
@@ -62,6 +63,13 @@ func TestSelfConfig(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	assert.Regexp(t, `^[0-9a-f-]{36}$`, got["installationId"].Value)
 	assert.Equal(t, resolved{Value: true, Source: "env"}, got["flagsmithOnFlagsmithEnabled"])
+
+	t.Setenv(featureflags.EnvEventsAPIURL, "http://localhost:8080")
+	out, err = run("", "self", "config", "--json")
+	require.NoError(t, err)
+	got = nil
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	assert.Equal(t, resolved{Value: "http://localhost:8080/", Source: "env"}, got["eventsApiUrl"])
 }
 
 func TestSelfConfigDoNotTrack(t *testing.T) {
