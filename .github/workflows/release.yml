@@ -79,7 +79,6 @@ jobs:
           bin: flagsmith
           prefix: "@flagsmith"
           license: MIT
-          repository: ${{ github.repository }}
           description: The Flagsmith command-line interface
           keywords: |-
             flagsmith
