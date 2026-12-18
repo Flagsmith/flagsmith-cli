@@ -77,7 +77,7 @@ spirit of GODEBUG:
 flagsmith self flag list shows every flag the CLI knows.
 
 The CLI's usage telemetry is sent the same way, in the background:
-flagsmith self telemetry inspect lists the events queued to send.
+flagsmith self telemetry inspect prints the events queued to send.
 
 Configuration:
 
