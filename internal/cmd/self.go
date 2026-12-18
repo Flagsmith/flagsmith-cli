@@ -114,14 +114,14 @@ var selfConfigCmd = &cobra.Command{
 		data := struct {
 			InstallationID resolved `json:"installationId"`
 			SDKAPIURL      resolved `json:"sdkApiUrl"`
-			EnvironmentKey resolved `json:"environmentKey"`
 			EventsAPIURL   resolved `json:"eventsApiUrl"`
+			EnvironmentKey resolved `json:"environmentKey"`
 			Enabled        resolved `json:"flagsmithOnFlagsmithEnabled"`
 		}{
 			installation,
 			resolved{Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
-			resolved{Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
 			resolved{Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
+			resolved{Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
 			resolved{Value: settings.Enabled, Source: settings.EnabledSource},
 		}
 		return output.Render(cmd.OutOrStdout(), data, outputOpts(), func(w io.Writer) error {
@@ -132,8 +132,8 @@ var selfConfigCmd = &cobra.Command{
 			return output.Detail(w, []output.Field{
 				{Label: "Installation ID", Value: formatValue(installation), Source: installationSource},
 				{Label: "SDK API", Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
-				{Label: "Environment key", Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
 				{Label: "Events API", Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
+				{Label: "Environment key", Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
 				{Label: "Flagsmith on Flagsmith", Value: enabled, Source: settings.EnabledSource},
 			})
 		})
