@@ -282,6 +282,32 @@ func TestStartFirstRun(t *testing.T) {
 	assert.Equal(t, int32(1), spawns.Load(), "within the backoff: no second refresh")
 }
 
+func TestNoticeIsShownAgainWhenItChanges(t *testing.T) {
+	isolate(t)
+	s := settings(t, nil)
+	// An installation from before the notice was versioned: it has an ID, and
+	// saw the notice that came with it.
+	path, err := InstallationIDPath()
+	require.NoError(t, err)
+	require.NoError(t, atomicfile.Write(path, []byte(newUUID()+"\n")))
+
+	var notice strings.Builder
+	Start(Options{Settings: s, Notice: &notice})
+	assert.Equal(t, Notice, notice.String(), "the new notice is shown")
+
+	notice.Reset()
+	Start(Options{Settings: s, Notice: &notice})
+	assert.Empty(t, notice.String(), "once")
+
+	marker, err := noticePath()
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(marker))
+	Start(Options{Settings: settings(t, map[string]string{EnvDoNotTrack: "1"}), Notice: &notice})
+	assert.Empty(t, notice.String(), "an opted-out CLI says nothing")
+	Start(Options{Settings: s})
+	assert.NoFileExists(t, marker, "a background process, which has nowhere to show it, doesn't count it as seen")
+}
+
 func TestRefreshAndResolve(t *testing.T) {
 	spawns := isolate(t)
 	srv, bodies := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+","+
