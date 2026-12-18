@@ -16,6 +16,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 )
 
 var (
@@ -523,7 +525,7 @@ func TestRefreshUsesThePersistedID(t *testing.T) {
 	path, err := InstallationIDPath()
 	require.NoError(t, err)
 	winner := newUUID()
-	require.NoError(t, writeFileAtomic(path, []byte(winner+"\n")))
+	require.NoError(t, atomicfile.Write(path, []byte(winner+"\n")))
 
 	require.NoError(t, Refresh(context.Background(), &http.Client{}))
 	assert.Equal(t, "cli."+winner, (*bodies)[0]["identifier"])
@@ -541,7 +543,7 @@ func TestRefreshWhileAnotherFirstRunReplacesTheID(t *testing.T) {
 		identifiers = append(identifiers, body["identifier"].(string))
 		if len(identifiers) == 1 {
 			// Another first run replaces the ID while this evaluation is in flight.
-			require.NoError(t, writeFileAtomic(path, []byte(newUUID()+"\n")))
+			require.NoError(t, atomicfile.Write(path, []byte(newUUID()+"\n")))
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"flags": [], "traits": []}`))
