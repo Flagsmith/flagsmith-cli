@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/telemetry"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/version"
 )
 
 // fakeEventsAPI records the events it accepts.
@@ -172,4 +174,147 @@ func TestSendTelemetryLater(t *testing.T) {
 
 	sendTelemetryLater(selfConfigCmd)
 	assert.Equal(t, int32(1), spawned.Load())
+}
+
+// enableRecording opts a test in to recording command events, against the
+// fakes of enableTelemetry.
+func enableRecording(t *testing.T) {
+	t.Helper()
+	enableTelemetry(t, 202)
+	recordEvents = true
+	t.Cleanup(func() { recordEvents = false })
+	t.Setenv("CI", "")
+	t.Setenv("AI_AGENT", "")
+}
+
+// recorded returns the metadata of every queued event, oldest first.
+func recorded(t *testing.T) []map[string]any {
+	t.Helper()
+	events, err := telemetry.List()
+	require.NoError(t, err)
+	out := make([]map[string]any, len(events))
+	for i, e := range events {
+		assert.Equal(t, telemetry.CommandExecuted, e.Event.Event)
+		assert.Equal(t, "cli."+e.Metadata["app.installation.id"].(string), e.Identifier)
+		raw, err := json.Marshal(e.Metadata)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(raw, &out[i]))
+		out[i]["timestamp"] = e.Timestamp
+	}
+	return out
+}
+
+func TestRecordsTheCommand(t *testing.T) {
+	enableRecording(t)
+	t.Setenv("CI", "true")
+	t.Setenv("AI_AGENT", "test-agent")
+	before := time.Now()
+
+	out, err := run("", "self", "config", "--json")
+	require.NoError(t, err)
+
+	events := recorded(t)
+	require.Len(t, events, 1)
+	e := events[0]
+	assert.GreaterOrEqual(t, e["timestamp"], before.UnixMilli(), "when the command started")
+	assert.GreaterOrEqual(t, e["flagsmith.cli.duration"], 0.0)
+	delete(e, "timestamp")
+	delete(e, "flagsmith.cli.duration")
+	assert.Regexp(t, `^[0-9a-f-]{36}$`, e["app.installation.id"])
+	delete(e, "app.installation.id")
+	assert.Equal(t, float64(len(jsonTail(out))), e["flagsmith.cli.output.size"], "stdout only: the notice is on stderr")
+	delete(e, "flagsmith.cli.output.size")
+	assert.Equal(t, map[string]any{
+		"service.name":                    "flagsmith-cli",
+		"service.version":                 version.Version,
+		"os.type":                         featureflags.OSType(runtime.GOOS),
+		"host.arch":                       featureflags.HostArch(runtime.GOARCH),
+		"flagsmith.cli.agent.name":        "test-agent",
+		"flagsmith.cli.command":           "self config",
+		"flagsmith.cli.ci":                true,
+		"flagsmith.cli.flags":             "--json",
+		"flagsmith.cli.output.format":     "json",
+		"flagsmith.cli.api.deployment":    "saas",
+		"flagsmith.cli.api.request.count": 0.0,
+		"process.interactive":             false,
+		"process.exit.code":               0.0,
+	}, e)
+}
+
+func TestRecordsUsageErrors(t *testing.T) {
+	enableRecording(t)
+
+	out, err := run("", "--api-url", "https://flagsmith.acme.com", "--jq", ".", "self", "config", "--nope")
+	require.Error(t, err)
+	assert.Contains(t, out, featureflags.Notice, "an invocation ending before it runs still shows the notice")
+
+	events := recorded(t)
+	require.Len(t, events, 1, "an invocation ending before it runs is recorded too")
+	e := events[0]
+	assert.Equal(t, "self config", e["flagsmith.cli.command"])
+	assert.Equal(t, "--api-url,--jq", e["flagsmith.cli.flags"], "flag names only, sorted; never values")
+	assert.Equal(t, "jq", e["flagsmith.cli.output.format"])
+	assert.Equal(t, "self-hosted", e["flagsmith.cli.api.deployment"])
+	assert.Equal(t, "unknown_flag", e["flagsmith.cli.error.code"])
+	assert.Equal(t, 2.0, e["process.exit.code"])
+	assert.NotContains(t, e, "flagsmith.organisation.id")
+}
+
+func TestRecordsTheOrganisationAndRequests(t *testing.T) {
+	f := flagUpdateEnv(t)
+	enableRecording(t)
+	t.Setenv(featureflags.EnvSDKAPIURL, "") // flags from Flagsmith's SaaS; nothing is fetched
+	prev := saasAPIURL
+	saasAPIURL = f.srv.URL // the fake instance stands in for Flagsmith's SaaS
+	t.Cleanup(func() { saasAPIURL = prev })
+
+	_, err := run("", "organisation", "get", "3")
+	require.NoError(t, err)
+	_, err = run("", "self", "config")
+	require.NoError(t, err)
+
+	events := recorded(t)
+	require.Len(t, events, 2)
+	assert.Equal(t, "saas", events[0]["flagsmith.cli.api.deployment"])
+	assert.Equal(t, 3.0, events[0]["flagsmith.organisation.id"])
+	assert.Greater(t, events[0]["flagsmith.cli.api.request.count"], 0.0)
+	assert.NotContains(t, events[1], "flagsmith.organisation.id", "only an organisation this invocation worked with")
+	assert.Equal(t, 0.0, events[1]["flagsmith.cli.api.request.count"])
+}
+
+func TestRecordsNothing(t *testing.T) {
+	cases := map[string]struct {
+		env  map[string]string
+		args []string
+	}{
+		"DO_NOT_TRACK":                         {map[string]string{"DO_NOT_TRACK": "1"}, []string{"self", "config"}},
+		"FLAGSMITH_ON_FLAGSMITH_ENABLED=false": {map[string]string{featureflags.EnvEnabled: "false"}, []string{"self", "config", "--nope"}},
+		"background refresh":                   {nil, []string{"self", "flag", "refresh", "--background"}},
+		"background send":                      {nil, []string{"self", "telemetry", "send", "--background"}},
+		"shell completion":                     {nil, []string{"__complete", "self", ""}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			enableRecording(t)
+			prev := telemetry.Linger
+			telemetry.Linger = 0
+			t.Cleanup(func() { telemetry.Linger = prev })
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			_, _ = run("", tc.args...)
+			assert.Empty(t, recorded(t))
+		})
+	}
+}
+
+func TestRecordingSpawnsASender(t *testing.T) {
+	enableRecording(t)
+	_, spawned := enableTelemetry(t, 202)
+	recordEvents = true
+
+	_, err := run("", "self", "config")
+	require.NoError(t, err)
+	assert.Len(t, recorded(t), 1)
+	assert.Equal(t, int32(1), spawned.Load(), "a sender is started for the event")
 }

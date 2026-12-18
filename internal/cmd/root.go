@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/auth"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/httpx"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/output"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/version"
 )
@@ -237,11 +238,31 @@ func Root() *cobra.Command {
 	return rootCmd
 }
 
+// Execute runs the CLI on the process's arguments, and exits with its code.
 func Execute() {
+	if _, code, _ := execute(); code != 0 {
+		os.Exit(code)
+	}
+}
+
+// execute runs one invocation as Execute does: it reports any error, records
+// the invocation's telemetry event, and starts a background sender when there
+// are events to send. It returns the command that ran (or failed to parse),
+// the exit code, and the error.
+func execute() (*cobra.Command, int, error) {
 	prepare()
+	start, requests := time.Now(), httpx.Requests()
+	// State a previous in-process invocation may have left.
+	apiURL, featureFlagsStarted = "", false
+	stdout := &countingWriter{w: rootCmd.OutOrStdout()}
+	rootCmd.SetOut(stdout)
+	defer rootCmd.SetOut(stdout.w)
+
 	// ExecuteC returns the command that actually ran (or failed to parse), so a
-	// usageError can print the nearest command's usage — not the root's.
-	cmd, err := rootCmd.ExecuteC()
+	// usageError can print the nearest command's usage — not the root's. A
+	// fresh context, as the root's may be the deadline an earlier in-process
+	// invocation installed and cancelled.
+	cmd, err := rootCmd.ExecuteContextC(context.Background())
 	if cancelTimeout != nil {
 		cancelTimeout()
 		cancelTimeout = nil
@@ -250,10 +271,9 @@ func Execute() {
 	if err != nil {
 		code = reportError(cmd, err)
 	}
+	recordCommand(cmd, err, code, start, requests, stdout)
 	sendTelemetryLater(cmd)
-	if code != 0 {
-		os.Exit(code)
-	}
+	return cmd, code, err
 }
 
 // reportError renders an error's hint and, for incorrect-input (exit 2) errors,

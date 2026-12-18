@@ -2,10 +2,16 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"golang.org/x/term"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/httpx"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/output"
@@ -36,6 +42,98 @@ func backgroundCommand(cmd *cobra.Command) bool {
 // request, which a shell runs on every Tab.
 func completionCommand(cmd *cobra.Command) bool {
 	return cmd.Name() == cobra.ShellCompRequestCmd || cmd.Name() == cobra.ShellCompNoDescRequestCmd
+}
+
+// recordEvents turns recording command events on; tests opt in.
+var recordEvents = true
+
+// recordCommand records the invocation's flagsmith.cli.command.executed event,
+// unless telemetry is disabled or cmd is one of the CLI's own background
+// processes or a shell completion. It never touches the network, and never
+// fails the command.
+func recordCommand(cmd *cobra.Command, err error, code int, start time.Time, requests int64, stdout *countingWriter) {
+	if !recordEvents || cmd == nil || backgroundCommand(cmd) || completionCommand(cmd) {
+		return
+	}
+	// An invocation that ended before PersistentPreRunE — a usage error,
+	// --help — loads the settings and installation ID now, notice and all.
+	if !featureFlagsStarted {
+		startFeatureFlags(cmd)
+	}
+	id := featureflags.InstallationID()
+	if !telemetry.Enabled(telemetrySettings()) || id == "" {
+		return
+	}
+	var flags []string
+	// Changed, not Visit: Visit lists every flag a FlagSet has ever parsed,
+	// which in-process reruns of a command accumulate.
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Changed {
+			flags = append(flags, "--"+f.Name)
+		}
+	})
+	_ = telemetry.Record(telemetry.CommandEvent(telemetry.Invocation{
+		InstallationID: id,
+		Start:          start,
+		Duration:       time.Since(start),
+		Command:        strings.TrimPrefix(strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()), " "),
+		Flags:          flags,
+		OutputFormat:   outputFormat(cmd),
+		OutputSize:     stdout.n,
+		APIDeployment:  apiDeployment(cmd),
+		APIRequests:    httpx.Requests() - requests,
+		ErrorCode:      errcode.Of(err),
+		OrganisationID: featureflags.NotedOrganisation(),
+		Interactive:    isTerminal(stdout.w),
+		ExitCode:       code,
+	}))
+}
+
+// outputFormat is the format cmd's output was requested in.
+func outputFormat(cmd *cobra.Command) string {
+	switch {
+	case jqFlag != "":
+		return "jq"
+	case jsonOutput(), cmd == evaluateCmd && evalJSFlag:
+		return "json"
+	}
+	return "text"
+}
+
+// apiDeployment is whether the Admin API in play is Flagsmith's SaaS: the one
+// the command resolved, or else the one it would have.
+func apiDeployment(cmd *cobra.Command) string {
+	u := apiURL
+	if u == "" {
+		u = defaultAPIURL
+		if f := cmd.Flags().Lookup("api-url"); f != nil && f.Changed {
+			u = apiURLFlag
+		} else if v := os.Getenv("FLAGSMITH_API_URL"); v != "" {
+			u = v
+		}
+	}
+	if strings.TrimRight(u, "/") == saasAPIURL {
+		return "saas"
+	}
+	return "self-hosted"
+}
+
+// isTerminal reports whether w is a terminal.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// countingWriter counts the bytes written through it.
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // sendTelemetryLater starts a background sender as cmd exits, when events are
