@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -86,10 +87,22 @@ func attemptMarker(cacheDir string) string {
 // Refresh evaluates the CLI's flags against the SDK API, writes the cache and
 // makes it this invocation's. httpClient carries the CLI's User-Agent.
 func Refresh(ctx context.Context, httpClient *http.Client) error {
-	s := current()
-	if !s.settings.Enabled {
+	if !current().settings.Enabled {
 		return ErrDisabled
 	}
+	// Under the lock a background refresh takes too, so one that started
+	// earlier can't finish later and overwrite this one's newer cache.
+	unlock, err := lockWait(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return refresh(ctx, httpClient)
+}
+
+// refresh is Refresh, with the lock held.
+func refresh(ctx context.Context, httpClient *http.Client) error {
+	s := current()
 	// Evaluate as the persisted installation ID, never one held in memory: a
 	// first run that raced another may hold the ID that lost. And check it is
 	// still the persisted one before caching, so the cache never records an
@@ -180,10 +193,26 @@ func RefreshInBackground(ctx context.Context, httpClient *http.Client) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, backgroundTimeout)
 	defer cancel()
-	return Refresh(ctx, httpClient)
+	return refresh(ctx, httpClient)
 }
 
 var errLocked = errors.New("another refresh is in progress")
+
+// lockWait takes the refresh lock, waiting for one in progress to finish —
+// within ctx, which a background refresh bounds.
+func lockWait(ctx context.Context) (func(), error) {
+	for {
+		unlock, err := lock()
+		if !errors.Is(err, errLocked) {
+			return unlock, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("waiting for a background refresh to finish: %w", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
 
 // lock takes the refresh lock: a file created exclusively, presumed abandoned
 // once older than lockTTL.

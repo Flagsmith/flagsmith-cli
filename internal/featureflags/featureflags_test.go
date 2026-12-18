@@ -377,6 +377,40 @@ func TestRefreshInBackgroundHonoursLock(t *testing.T) {
 	assert.Len(t, *bodies, 1, "fresh by now: nothing to do")
 }
 
+func TestRefreshWaitsForABackgroundRefresh(t *testing.T) {
+	isolate(t)
+	var served atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		served.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"flags": [], "traits": []}`))
+	}))
+	t.Cleanup(srv.Close)
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	Start(Options{Settings: s, NoRefresh: true})
+
+	unlock, err := lock() // a background refresh in flight
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- Refresh(context.Background(), &http.Client{}) }()
+	select {
+	case <-done:
+		t.Fatal("Refresh didn't wait for the lock")
+	case <-time.After(300 * time.Millisecond):
+	}
+	assert.Zero(t, served.Load())
+	unlock()
+	require.NoError(t, <-done)
+	assert.Equal(t, int32(1), served.Load())
+
+	unlock, err = lock()
+	require.NoError(t, err)
+	defer unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	assert.ErrorIs(t, Refresh(ctx, &http.Client{}), context.DeadlineExceeded, "gives up with ctx")
+}
+
 func TestAbandonedLockIsTakenOver(t *testing.T) {
 	isolate(t)
 	unlock, err := lock()
