@@ -154,20 +154,20 @@ func writeDocument(doc *Document) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, doc)
-}
-
-func writeFileAtomic(path string, v any) error {
-	raw, err := json.MarshalIndent(v, "", "  ")
+	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
 	}
-	raw = append(raw, '\n')
-	// Owner-only, like the name cache beside it.
+	return writeFileAtomic(path, append(raw, '\n'))
+}
+
+// writeFileAtomic writes raw to path, owner-only: to a temp file renamed into
+// place, so a reader sees the old content or the new, never a partial write.
+func writeFileAtomic(path string, raw []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".flagsmith-on-flagsmith-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
 	if err != nil {
 		return err
 	}

@@ -358,7 +358,7 @@ func TestInstallationIDReplacesGarbage(t *testing.T) {
 	assert.Regexp(t, uuidPattern, id)
 }
 
-func TestConcurrentFirstRunsAgree(t *testing.T) {
+func TestConcurrentFirstRuns(t *testing.T) {
 	isolate(t)
 	const n = 16
 	ids := make(chan string, n)
@@ -374,11 +374,17 @@ func TestConcurrentFirstRunsAgree(t *testing.T) {
 	}
 	wg.Wait()
 	close(ids)
-	final := ReadInstallationID()
-	require.NotEmpty(t, final)
+	written := map[string]bool{}
 	for id := range ids {
-		assert.Equal(t, final, id, "every invocation evaluates as the one installation")
+		assert.Regexp(t, uuidPattern, id)
+		written[id] = true
 	}
+	final := ReadInstallationID()
+	assert.True(t, written[final], "one racer's ID is kept, whole")
+	id, created, err := ensureInstallationID()
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, final, id, "and every later run reads it")
 }
 
 func TestNewUUID(t *testing.T) {

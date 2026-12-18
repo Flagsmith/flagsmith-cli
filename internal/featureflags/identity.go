@@ -2,9 +2,7 @@ package featureflags
 
 import (
 	"crypto/rand"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,9 +52,9 @@ func readID(path string) string {
 // ensureInstallationID returns the installation ID, creating it on first use.
 // created reports whether this call created it.
 //
-// Invocations racing to be first must agree on which ID won, or they would
-// evaluate as two installations. Each publishes a complete ID exclusively, and
-// the losers read back the winner's.
+// Invocations racing on a first run each write their own ID, and the last
+// write wins. That is harmless: only the background refresh sends the ID to
+// Flagsmith, and it reads it back from the file.
 func ensureInstallationID() (id string, created bool, err error) {
 	path, err := InstallationIDPath()
 	if err != nil {
@@ -65,63 +63,11 @@ func ensureInstallationID() (id string, created bool, err error) {
 	if id := readID(path); id != "" {
 		return id, false, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	id = newUUID()
+	if err := writeFileAtomic(path, []byte(id+"\n")); err != nil {
 		return "", false, err
 	}
-	for range 2 {
-		id = newUUID()
-		atomic, err := publishID(path, id)
-		if err == nil {
-			return id, true, nil
-		}
-		if !errors.Is(err, fs.ErrExist) {
-			return "", false, err
-		}
-		if existing := readID(path); existing != "" {
-			return existing, false, nil
-		}
-		if !atomic {
-			// Possibly another invocation's file, not yet written.
-			return "", false, errors.New("the installation ID is being created by another invocation")
-		}
-		// Published complete, so an invalid ID is a corrupt one, never one
-		// half-written: replace it.
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", false, err
-		}
-	}
-	return "", false, errors.New("could not create the installation ID")
-}
-
-// publishID creates path holding id, failing with fs.ErrExist when it exists.
-// The file appears complete: id is written to a temp file, then hard-linked
-// into place. Where hard links aren't supported, the file is created
-// exclusively and written after — atomic is false, and a concurrent reader
-// may find it empty.
-func publishID(path, id string) (atomic bool, err error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".installation-id-*.tmp")
-	if err != nil {
-		return false, err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.WriteString(id + "\n"); err != nil {
-		tmp.Close()
-		return false, err
-	}
-	if err := tmp.Close(); err != nil {
-		return false, err
-	}
-	err = os.Link(tmp.Name(), path)
-	if err == nil || errors.Is(err, fs.ErrExist) {
-		return true, err
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return false, err
-	}
-	defer f.Close()
-	_, err = f.WriteString(id + "\n")
-	return false, err
+	return id, true, nil
 }
 
 // newUUID returns a random (version 4) UUID.
