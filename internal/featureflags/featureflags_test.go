@@ -195,6 +195,20 @@ func TestFailedSpawnDoesNotBackOff(t *testing.T) {
 	assert.Equal(t, int32(2), spawns.Load(), "a spawn that failed is retried next time")
 }
 
+func TestSuccessfulRefreshLiftsTheBackoff(t *testing.T) {
+	spawns := isolate(t)
+	srv, _ := sdkAPI(t, "[]")
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	Start(Options{Settings: s})
+	require.Equal(t, int32(1), spawns.Load())
+	require.NoError(t, Refresh(context.Background(), &http.Client{}))
+
+	// The context changes straight after: another key, say.
+	s.EnvironmentKey = "other-key"
+	Start(Options{Settings: s})
+	assert.Equal(t, int32(2), spawns.Load(), "no backoff after a success")
+}
+
 func TestStartDisabled(t *testing.T) {
 	spawns := isolate(t)
 	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})

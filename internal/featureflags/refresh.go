@@ -45,7 +45,7 @@ func maybeSpawnRefresh() {
 	if err != nil {
 		return
 	}
-	marker := filepath.Join(dir, "flagsmith-on-flagsmith.attempt")
+	marker := attemptMarker(dir)
 	if fi, err := os.Stat(marker); err == nil && time.Since(fi.ModTime()) < Backoff {
 		return
 	}
@@ -61,6 +61,13 @@ func maybeSpawnRefresh() {
 		// Nothing was attempted, so nothing to back off from.
 		_ = os.Remove(marker)
 	}
+}
+
+// attemptMarker is the file whose mtime records the last background refresh
+// attempted. A successful refresh removes it: the backoff is for failures, and
+// a context that changes after a success deserves a refresh straight away.
+func attemptMarker(cacheDir string) string {
+	return filepath.Join(cacheDir, "flagsmith-on-flagsmith.attempt")
 }
 
 // Refresh evaluates the CLI's flags against the SDK API, writes the cache and
@@ -115,6 +122,9 @@ func Refresh(ctx context.Context, httpClient *http.Client) error {
 	}
 	if err := writeDocument(doc); err != nil {
 		return err
+	}
+	if dir, err := cacheDir(); err == nil {
+		_ = os.Remove(attemptMarker(dir))
 	}
 	next := *s
 	next.installationID, next.doc = id, doc
