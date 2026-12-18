@@ -422,6 +422,23 @@ func TestNoteOrganisationDisabled(t *testing.T) {
 	assert.Zero(t, readOrganisation())
 }
 
+func TestRefreshUsesThePersistedID(t *testing.T) {
+	isolate(t)
+	srv, bodies := sdkAPI(t, "[]")
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	Start(Options{Settings: s, NoRefresh: true})
+
+	// Another first run won the race after this one started.
+	path, err := InstallationIDPath()
+	require.NoError(t, err)
+	winner := newUUID()
+	require.NoError(t, writeFileAtomic(path, []byte(winner+"\n")))
+
+	require.NoError(t, Refresh(context.Background(), &http.Client{}))
+	assert.Equal(t, "cli."+winner, (*bodies)[0]["identifier"])
+	assert.Equal(t, winner, InstallationID())
+}
+
 func TestNewUUID(t *testing.T) {
 	id := newUUID()
 	assert.Regexp(t, uuidPattern, id)

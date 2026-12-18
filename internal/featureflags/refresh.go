@@ -70,12 +70,11 @@ func Refresh(ctx context.Context, httpClient *http.Client) error {
 	if !s.settings.Enabled {
 		return ErrDisabled
 	}
-	id := s.installationID
-	if id == "" {
-		var err error
-		if id, _, err = ensureInstallationID(); err != nil {
-			return err
-		}
+	// Read back rather than trust s: a first run that raced another may hold
+	// an ID that lost, and only the persisted one is this installation's.
+	id, _, err := ensureInstallationID()
+	if err != nil {
+		return err
 	}
 	evalCtx := evaluationContext(s.settings, id)
 	client := flagsmith.NewClient(s.settings.EnvironmentKey,
