@@ -92,13 +92,16 @@ func Identifier(installationID string) string {
 // conventions (service.version, os.type, host.arch) under a cli. namespace, and
 // the last Flagsmith organisation it worked with. They are persisted on the
 // identity, so segments can target them.
-func traits() map[string]any {
+//
+// Organisations are noted on Flagsmith's SaaS only, so their ID is only sent
+// to Flagsmith's SaaS: another instance has no use for it.
+func traits(s Settings) map[string]any {
 	t := map[string]any{
 		"cli.version":   version.Version,
 		"cli.os.type":   osType(runtime.GOOS),
 		"cli.host.arch": hostArch(runtime.GOARCH),
 	}
-	if id := readOrganisation(); id != 0 {
+	if id := readOrganisation(); id != 0 && s.SDKAPIURL == saasSDKAPIURL {
 		t["organisation.id"] = id
 	}
 	return t
@@ -132,7 +135,7 @@ func evaluationContext(s Settings, installationID string) EvaluationContext {
 		Environment: EnvironmentContext{Key: s.EnvironmentKey},
 		Identity: &IdentityContext{
 			Identifier: Identifier(installationID),
-			Traits:     traits(),
+			Traits:     traits(s),
 		},
 	}
 }

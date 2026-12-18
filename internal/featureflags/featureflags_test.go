@@ -237,9 +237,9 @@ func TestRefreshAndResolve(t *testing.T) {
 	assert.Equal(t, "cli."+InstallationID(), body["identifier"])
 	assert.Nil(t, body["transient"], "traits are persisted")
 	assert.ElementsMatch(t, []any{
-		map[string]any{"trait_key": "cli.version", "trait_value": traits()["cli.version"]},
-		map[string]any{"trait_key": "cli.os.type", "trait_value": traits()["cli.os.type"]},
-		map[string]any{"trait_key": "cli.host.arch", "trait_value": traits()["cli.host.arch"]},
+		map[string]any{"trait_key": "cli.version", "trait_value": traits(s)["cli.version"]},
+		map[string]any{"trait_key": "cli.os.type", "trait_value": traits(s)["cli.os.type"]},
+		map[string]any{"trait_key": "cli.host.arch", "trait_value": traits(s)["cli.host.arch"]},
 	}, body["traits"])
 
 	assert.Equal(t, 50, testValue.Get())
@@ -396,14 +396,21 @@ func TestOrganisationTrait(t *testing.T) {
 	isolate(t)
 	srv, bodies := sdkAPI(t, "[]")
 	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	prev := saasSDKAPIURL
+	saasSDKAPIURL = s.SDKAPIURL // the fake stands in for Flagsmith's SaaS
+	t.Cleanup(func() { saasSDKAPIURL = prev })
 
 	NoteOrganisation(13)
 	assert.Zero(t, readOrganisation(), "nothing is noted before Start: flags may be disabled")
 
 	Start(Options{Settings: s, NoRefresh: true})
-	assert.NotContains(t, traits(), "organisation.id", "no organisation worked with yet")
+	assert.NotContains(t, traits(s), "organisation.id", "no organisation worked with yet")
 	NoteOrganisation(13)
-	assert.Equal(t, 13, traits()["organisation.id"])
+	assert.Equal(t, 13, traits(s)["organisation.id"])
+
+	other := s
+	other.SDKAPIURL = "https://flagsmith.acme.com/api/v1/"
+	assert.NotContains(t, traits(other), "organisation.id", "a SaaS organisation means nothing to another instance")
 
 	require.NoError(t, Refresh(context.Background(), &http.Client{}))
 	assert.Contains(t, (*bodies)[0]["traits"], map[string]any{"trait_key": "organisation.id", "trait_value": float64(13)})

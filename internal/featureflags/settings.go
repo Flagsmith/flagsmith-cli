@@ -32,6 +32,10 @@ var (
 	DefaultEnvironmentKey = "4vfqhypYjcPoGGu8ByrBaj"
 )
 
+// saasSDKAPIURL is Flagsmith's own SDK API — the one place the organisation
+// trait means anything. A var so tests can stand in for it.
+var saasSDKAPIURL = "https://edge.api.flagsmith.com/api/v1/"
+
 // Value sources, as `flagsmith config` names them.
 const (
 	SourceEnv     = "env"
