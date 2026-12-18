@@ -103,7 +103,7 @@ func (s *state) resolve(name string) Flag {
 	}
 	if o, ok := s.overrides[name]; ok {
 		f.Enabled, f.Reason, f.Variant = o.Enabled, ReasonUserOverride, ""
-		if o.Value != nil {
+		if o.HasValue {
 			f.Value = o.Value
 		}
 	}

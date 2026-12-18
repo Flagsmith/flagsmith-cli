@@ -161,13 +161,26 @@ func TestParseOverrides(t *testing.T) {
 	got, warnings := ParseOverrides("test_bool, -test_page_size,nope", "test_page_size=50,-,=1", "")
 	assert.Equal(t, map[string]Override{
 		"test_bool":      {Name: "test_bool", Enabled: true},
-		"test_page_size": {Name: "test_page_size", Enabled: true, Value: float64(50)},
+		"test_page_size": {Name: "test_page_size", Enabled: true, Value: float64(50), HasValue: true},
 	}, got)
 	assert.Equal(t, []string{
 		`ignoring override for unknown feature flag "nope" (see ` + "`flagsmith self flag list`)",
 		`ignoring malformed feature flag override "-" (want name, -name or name=value)`,
 		`ignoring malformed feature flag override "=1" (want name, -name or name=value)`,
 	}, warnings)
+}
+
+func TestNullOverride(t *testing.T) {
+	isolate(t)
+	overrides, warnings := ParseOverrides("test_page_size=null")
+	require.Empty(t, warnings)
+	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"}), Overrides: overrides})
+	byName := map[string]Flag{}
+	for _, f := range List() {
+		byName[f.Name] = f
+	}
+	assert.Nil(t, byName["test_page_size"].Value, "an explicit null is a value")
+	assert.Equal(t, 100, testValue.Get(), "which doesn't fit an int, so Get falls back to the default")
 }
 
 func TestParseValue(t *testing.T) {
