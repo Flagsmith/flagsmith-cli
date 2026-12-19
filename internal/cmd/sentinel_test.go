@@ -30,6 +30,7 @@ func TestEverySentinelHasAHintDecision(t *testing.T) {
 		"api.ErrWorkflowGated":         api.ErrWorkflowGated,
 		"auth.ErrNotLoggedIn":          auth.ErrNotLoggedIn,
 		"auth.ErrNoDiscovery":          auth.ErrNoDiscovery,
+		"auth.ErrIssuerMismatch":       auth.ErrIssuerMismatch,
 		"auth.ErrKeychainUnavailable":  auth.ErrKeychainUnavailable,
 		"auth.ErrRefreshFailed":        auth.ErrRefreshFailed,
 		"auth.ErrSessionExpired":       auth.ErrSessionExpired,

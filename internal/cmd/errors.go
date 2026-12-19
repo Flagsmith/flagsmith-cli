@@ -102,6 +102,11 @@ func hintFor(err error) string {
 	switch {
 	case errors.Is(err, auth.ErrNotLoggedIn):
 		return hintLogin()
+	case errors.Is(err, auth.ErrIssuerMismatch):
+		if apiKeyVar() == envAPIKey {
+			return hintAPIURL
+		}
+		return "On the Flagsmith server, set FLAGSMITH_API_URL to the public API URL without /api/v1/ and FLAGSMITH_FRONTEND_URL to the dashboard URL. " + hintMasterKey()
 	case errors.Is(err, auth.ErrNoDiscovery):
 		return hintAPIURL
 	case errors.Is(err, auth.ErrRefreshFailed):
