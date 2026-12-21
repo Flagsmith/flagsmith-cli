@@ -127,6 +127,22 @@ func TestEnvCredential(t *testing.T) {
 		}
 	})
 
+	t.Run("a blank value is unset", func(t *testing.T) {
+		// Given
+		t.Setenv(envAPIKey, key)
+		t.Setenv("FLAGSMITH_API_KEY_api_flagsmith_com", "  ")
+
+		// When / Then
+		name, got := envCredential(envAPIKey, defaultAPIURL, defaultAPIURL)
+		if name != envAPIKey || got != key {
+			t.Errorf("= (%q, %q), want the blank scoped variable skipped for the unscoped one", name, got)
+		}
+		t.Setenv(envAPIKey, " ")
+		if name, got := envCredential(envAPIKey, defaultAPIURL, defaultAPIURL); name != "" || got != "" {
+			t.Errorf("= (%q, %q), want no credential", name, got)
+		}
+	})
+
 	t.Run("scoped outranks unscoped on the default host", func(t *testing.T) {
 		// Given
 		t.Setenv(envAPIKey, "unscoped-value")

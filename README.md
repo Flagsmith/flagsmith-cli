@@ -19,7 +19,7 @@ Installs to `$HOME/.local/bin` and adds it to your `PATH`. Options:
 <!-- x-release-please-start-version -->
 
 ```sh
-curl -fsSL https://get.flagsmith.com | sh -s -- --version v2.0.0 --bin-dir /usr/local/bin --no-modify-path
+curl -fsSL https://get.flagsmith.com | sh -s -- --version v2.1.0 --bin-dir /usr/local/bin --no-modify-path
 curl -fsSL https://get.flagsmith.com | sh -s -- --help
 ```
 
@@ -41,7 +41,7 @@ Using npm:
 npm install -g @flagsmith/cli
 ```
 
-Alternatively, `go install github.com/Flagsmith/flagsmith-cli/v2@v2.0.0` (installs as `flagsmith-cli`), or grab an archive from [Releases](https://github.com/Flagsmith/flagsmith-cli/releases). <!-- x-release-please-version -->
+Alternatively, `go install github.com/Flagsmith/flagsmith-cli/v2@v2.1.0` (installs as `flagsmith-cli`), or grab an archive from [Releases](https://github.com/Flagsmith/flagsmith-cli/releases). <!-- x-release-please-version -->
 
 ## Build
 
@@ -52,10 +52,15 @@ go build -o flagsmith .
 ## Docker
 
 ```sh
-docker run --rm -v "$PWD:/work" -e FLAGSMITH_API_KEY ghcr.io/flagsmith/flagsmith-cli flag list
+docker run --rm -v "$PWD:/work:ro" -e FLAGSMITH_API_KEY ghcr.io/flagsmith/flagsmith-cli flag list
 ```
 
 A container has no keyring, so `flagsmith login` cannot store credentials there — pass `FLAGSMITH_API_KEY` or `FLAGSMITH_ENVIRONMENT_KEY`.
+
+The image runs as an unprivileged user. For a command that writes to `/work`, such as `flagsmith init`, mount the directory read-write and select the user that owns it:
+
+- With rootful Docker and default UID mapping, add `--user "$(id -u):$(id -g)" -e HOME=/tmp` to use your host account.
+- With rootless Docker and a directory owned by the daemon user, add `--user 0:0 -e HOME=/tmp`. Container UID and GID 0 map to the host account running the daemon. See [Docker's UID/GID mapping guide](https://docs.docker.com/engine/security/rootless/uid-gid-mapping/).
 
 ## Quickstart
 
@@ -99,6 +104,7 @@ Reading works against any Flagsmith instance. Changing flags — `flag update`, 
 - `flagsmith auth token` — print the active Admin API credential for curl/scripts.
 - `flagsmith api <path>` — call any Flagsmith endpoint with the CLI's credentials applied (curl-like; `--sdk` for the SDK API, `-F`/`-f` fields).
 - `flagsmith self config` / `self flag list` / `self flag refresh` — the CLI's own feature flags: how they're evaluated, their state, and a refresh.
+- `flagsmith self telemetry inspect` / `self telemetry send` — the CLI's usage telemetry: the events queued to send, and sending them now.
 
 ## Conventions
 
@@ -110,8 +116,19 @@ Reading works against any Flagsmith instance. Changing flags — `flag update`, 
 
 We roll out some of the CLI’s features with Flagsmith. Flags are read from a local cache and refreshed in the background. The CLI sends an anonymous installation ID, the CLI version, OS and architecture, and the ID of the Flagsmith organisation in use.
 
-- `DO_NOT_TRACK=1` or `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — never fetch flags: defaults and overrides only.
+- `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — never fetch flags: defaults and overrides only. `DO_NOT_TRACK=1` turns off both flags and telemetry, whatever else is set.
 - `FLAGSMITH_ON_FLAGSMITH_OVERRIDES='name,-name,name=value'` or `--self-flag name=value` — override any flag locally.
-- `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL`, `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` — evaluate the CLI's flags on a Flagsmith instance and environment of your own.
+- `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL` and `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>` — evaluate the CLI's flags on a Flagsmith instance and environment of your own. As with the static credentials above, the key is scoped to the instance's host and port; the unscoped `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` is only sent to Flagsmith's own APIs.
+
+Only released builds fetch flags and send telemetry by default; a build from source, such as `go install`, does neither unless these variables configure it.
 
 See `flagsmith self --help`.
+
+## Telemetry
+
+Usage events are queued on disk and sent to Flagsmith's events API in the background. Events that fail to send because of a network or server error are retried later; the queue keeps at most 1000 events, for at most 10 days.
+
+- `flagsmith self telemetry inspect` prints the queued events.
+- `flagsmith self telemetry send` sends them now.
+- `FLAGSMITH_ON_FLAGSMITH_EVENTS_ENABLED=false` or `DO_NOT_TRACK=1` — record and send nothing.
+- `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL` — send events to an events API of your own, with `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>` for its host.

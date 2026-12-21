@@ -89,6 +89,9 @@ func TestCredentialHintsNameTheVariableThatIsRead(t *testing.T) {
 	}
 
 	apiURL = defaultAPIURL
+	if got := hintFor(auth.ErrIssuerMismatch); got != hintAPIURL {
+		t.Errorf("issuer mismatch on the default host = %q, want %q", got, hintAPIURL)
+	}
 	if got := hintLogin(); !strings.Contains(got, envAPIKey+" ") {
 		t.Errorf("hintLogin() on the default host = %q, want the unscoped variable", got)
 	}

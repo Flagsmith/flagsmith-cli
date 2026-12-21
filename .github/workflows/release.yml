@@ -22,6 +22,8 @@ concurrency:
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    # Holds the Flagsmith on Flagsmith variables the binaries are built with.
+    environment: release
     permissions:
       contents: write # upload release artifacts
       packages: write # push to ghcr.io
@@ -59,6 +61,9 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FLAGSMITH_ON_FLAGSMITH_SDK_API_URL: ${{ vars.FLAGSMITH_ON_FLAGSMITH_SDK_API_URL }}
+          FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL: ${{ vars.FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL }}
+          FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY: ${{ vars.FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
       # Attests every file listed in the checksum file.
       - uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
@@ -73,13 +78,12 @@ jobs:
           node-version: 24 # npm >= 11.5.1 required for OIDC trusted publishing
       - name: Publish npm packages
         continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
-        uses: evg4b/goreleaser-npm-publisher-action@16087d5aafd974ba267f861cc3723f52ea14d6e4 # v1.6.0
+        uses: evg4b/goreleaser-npm-publisher-action@21ca24dd3839f3e5c28a6669b744e782afe30f3c # v1.7.0
         with:
           name: cli
           bin: flagsmith
           prefix: "@flagsmith"
           license: MIT
-          repository: ${{ github.repository }}
           description: The Flagsmith command-line interface
           keywords: |-
             flagsmith

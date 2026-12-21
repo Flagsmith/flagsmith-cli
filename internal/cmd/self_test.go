@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 )
 
@@ -22,7 +23,9 @@ import (
 func enableSelfFlags(t *testing.T, status int, flags string) (served, spawned *atomic.Int32) {
 	t.Helper()
 	isolateStorage(t)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
+	cache := filepath.Join(t.TempDir(), "cache")
+	t.Setenv("XDG_CACHE_HOME", cache) // Linux
+	t.Setenv("LocalAppData", cache)   // Windows; macOS uses $HOME, isolated above
 	served, spawned = &atomic.Int32{}, &atomic.Int32{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		served.Add(1)
@@ -32,8 +35,12 @@ func enableSelfFlags(t *testing.T, status int, flags string) (served, spawned *a
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(featureflags.EnvEnabled, "true")
+	t.Setenv(featureflags.EnvEventsEnabled, "true")
 	t.Setenv(featureflags.EnvSDKAPIURL, srv.URL+"/api/v1/")
 	t.Setenv(featureflags.EnvEnvironmentKey, "test-key")
+	t.Setenv(envscope.Name(featureflags.EnvEnvironmentKey, srv.URL), "test-key")
+	// Telemetry shares these settings: never let it reach the real events API.
+	t.Setenv(featureflags.EnvEventsAPIURL, srv.URL+"/events/")
 	prev := featureflags.Spawn
 	featureflags.Spawn = func() error { spawned.Add(1); return nil }
 	t.Cleanup(func() { featureflags.Spawn = prev })
@@ -49,8 +56,10 @@ func TestSelfConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, featureflags.Notice, "the first run creates the installation ID, and says so")
 	assert.Regexp(t, `Installation ID\s+[0-9a-f-]{36}\s+.*installation-id`, out)
-	assert.Regexp(t, `Environment key\s+test-key\s+env`, out)
-	assert.Regexp(t, `Flagsmith on Flagsmith\s+enabled\s+env`, out)
+	assert.Regexp(t, `SDK API\s+.*\n\s*Events API\s+http://127\.0\.0\.1:\d+/events/\s+env\s*\n\s*Environment key\s+test…\s+env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_127_0_0_1_\d+\s*\n\s*Events environment key\s+test…\s+env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_127_0_0_1_\d+`, out,
+		"the events API follows the SDK API, keys are masked, and their source names the variable")
+	assert.NotContains(t, out, "test-key")
+	assert.Regexp(t, `Feature flags\s+enabled\s+env\s*\n\s*Telemetry\s+enabled\s+env`, out)
 	assert.Equal(t, int32(1), spawned.Load(), "no cache yet: refresh in the background")
 
 	out, err = run("", "self", "config", "--json")
@@ -59,12 +68,25 @@ func TestSelfConfig(t *testing.T) {
 	var got map[string]resolved
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	assert.Regexp(t, `^[0-9a-f-]{36}$`, got["installationId"].Value)
-	assert.Equal(t, resolved{Value: true, Source: "env"}, got["flagsmithOnFlagsmithEnabled"])
+	assert.Equal(t, resolved{Value: true, Source: "env"}, got["flagsEnabled"])
+	assert.Equal(t, resolved{Value: true, Source: "env"}, got["telemetryEnabled"])
+	keySource := "env " + envscope.Name(featureflags.EnvEnvironmentKey, os.Getenv(featureflags.EnvSDKAPIURL))
+	assert.Equal(t, resolved{Value: "test…", Source: keySource}, got["environmentKey"])
+	assert.Equal(t, resolved{Value: "test…", Source: keySource}, got["eventsEnvironmentKey"])
+
+	t.Setenv(featureflags.EnvEventsAPIURL, "")
+	out, err = run("", "self", "config", "--json")
+	require.NoError(t, err)
+	got = nil
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	assert.Equal(t, resolved{Value: featureflags.DefaultEventsAPIURL, Source: "default"}, got["eventsApiUrl"])
+	assert.Regexp(t, `"sdkApiUrl": \{[^}]*\},\s*"eventsApiUrl"`, out, "eventsApiUrl follows sdkApiUrl")
 }
 
 func TestSelfConfigDoNotTrack(t *testing.T) {
 	enableSelfFlags(t, 200, "[]")
 	t.Setenv(featureflags.EnvEnabled, "")
+	t.Setenv(featureflags.EnvEventsEnabled, "")
 	t.Setenv(featureflags.EnvSDKAPIURL, "")
 	t.Setenv("DO_NOT_TRACK", "1")
 
@@ -73,15 +95,63 @@ func TestSelfConfigDoNotTrack(t *testing.T) {
 	var got map[string]resolved
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	assert.Equal(t, resolved{Value: nil, Source: "default"}, got["installationId"])
-	assert.Equal(t, resolved{Value: false, Source: "env"}, got["flagsmithOnFlagsmithEnabled"])
+	assert.Equal(t, resolved{Value: false, Source: "env"}, got["flagsEnabled"])
+	assert.Equal(t, resolved{Value: false, Source: "env"}, got["telemetryEnabled"])
+
+	out, err = run("", "self", "config")
+	require.NoError(t, err)
+	assert.Regexp(t, `Installation ID\s+-\s+default`, out, "a missing value reads as in flagsmith config")
 }
 
-func TestSelfConfigServerSideKey(t *testing.T) {
+func TestSelfConfigKeys(t *testing.T) {
+	// Given
 	enableSelfFlags(t, 200, "[]")
-	t.Setenv(featureflags.EnvEnvironmentKey, "ser.secret")
+	t.Setenv(featureflags.EnvEventsAPIURL, "")
+	t.Setenv(featureflags.EnvEnvironmentKey, "")
+	t.Setenv(envscope.Name(featureflags.EnvEnvironmentKey, os.Getenv(featureflags.EnvSDKAPIURL)), "ser.abcdefghijklmnop")
+
+	// When
 	out, err := run("", "self", "config")
-	require.ErrorContains(t, err, "server-side key")
-	assert.Contains(t, out, "Warning: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY holds a server-side key")
+
+	// Then
+	require.NoError(t, err)
+	assert.Regexp(t, `Environment key\s+ser\.abcd…\s+env`, out, "a server-side key is masked")
+	assert.NotContains(t, out, "ser.abcdefghijklmnop")
+	assert.Regexp(t, `Events environment key\s+`+featureflags.DefaultEnvironmentKey[:4]+`…\s+default`, out, "telemetry keeps the built-in key")
+}
+
+func TestSelfConfigBadSetting(t *testing.T) {
+	// Given
+	enableSelfFlags(t, 200, "[]")
+	t.Setenv(featureflags.EnvSDKAPIURL, "edge.example.com")
+
+	// When
+	out, err := run("", "self", "config")
+
+	// Then
+	require.ErrorContains(t, err, `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL`)
+	assert.NotContains(t, out, "Warning:", "self config reports it once, as its error")
+
+	// When
+	out, err = run("", "self", "flag", "list")
+
+	// Then
+	require.NoError(t, err)
+	assert.Contains(t, out, `Warning: FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL; the CLI's own feature flags are disabled`)
+}
+
+func TestBadTelemetrySettingKeepsFlags(t *testing.T) {
+	// Given
+	enableSelfFlags(t, 200, "[]")
+	t.Setenv(featureflags.EnvEventsAPIURL, "events.example.com")
+
+	// When
+	out, err := run("", "self", "flag", "refresh")
+
+	// Then
+	require.NoError(t, err, "flags are still fetched")
+	assert.Contains(t, out, `Warning: FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.example.com" is not an http(s) URL; telemetry is disabled`)
+	assert.NotContains(t, out, "feature flags are disabled")
 }
 
 func TestSelfFlagListNeverFetched(t *testing.T) {
@@ -166,9 +236,15 @@ func TestSelfFlagRefreshBackground(t *testing.T) {
 
 func TestOrganisationIsNotedOnSaaSOnly(t *testing.T) {
 	enableSelfFlags(t, 200, "[]")
-	path := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "flagsmith", "flagsmith-on-flagsmith-organisation")
+	// Flags from Flagsmith's SaaS, the only place the organisation is sent.
+	// Nothing is fetched: config never refreshes in the foreground, and the
+	// background refresh is stubbed.
+	t.Setenv(featureflags.EnvSDKAPIURL, "")
+	cacheDir, err := os.UserCacheDir()
+	require.NoError(t, err)
+	path := filepath.Join(cacheDir, "flagsmith", "flagsmith-on-flagsmith-organisation")
 
-	_, err := run("", "--api-url", "https://flagsmith.acme.com", "--organisation", "7", "config")
+	_, err = run("", "--api-url", "https://flagsmith.acme.com", "--organisation", "7", "config")
 	require.NoError(t, err)
 	assert.NoFileExists(t, path, "a self-hosted organisation means nothing to the CLI's own flags")
 
@@ -177,6 +253,31 @@ func TestOrganisationIsNotedOnSaaSOnly(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "13\n", string(raw))
+}
+
+func TestOrganisationCommandsNoteTheirTarget(t *testing.T) {
+	f := flagUpdateEnv(t)
+	enableSelfFlags(t, 200, "[]")
+	t.Setenv(featureflags.EnvSDKAPIURL, "") // flags from Flagsmith's SaaS; nothing is fetched
+	prev := saasAPIURL
+	saasAPIURL = f.srv.URL // the fake instance stands in for Flagsmith's SaaS
+	t.Cleanup(func() { saasAPIURL = prev })
+	cacheDir, err := os.UserCacheDir()
+	require.NoError(t, err)
+	path := filepath.Join(cacheDir, "flagsmith", "flagsmith-on-flagsmith-organisation")
+
+	// The context names organisation 7; the command, organisation 3.
+	_, err = run("", "--organisation", "7", "organisation", "get", "3")
+	require.NoError(t, err)
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "3\n", string(raw), "the organisation the command worked with, not the context's")
+
+	_, err = run("", "--organisation", "7", "config")
+	require.NoError(t, err)
+	raw, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "7\n", string(raw), "other commands work with the context's")
 }
 
 func TestFetchedAgo(t *testing.T) {

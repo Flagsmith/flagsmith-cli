@@ -10,14 +10,15 @@ import (
 type Override struct {
 	Name    string
 	Enabled bool
-	// Value is set by name=value; nil leaves the flag's value as resolved
-	// otherwise.
-	Value any
+	// Value is set by name=value, when HasValue; otherwise the flag's value is
+	// left as resolved. Value may be nil, for name=null.
+	Value    any
+	HasValue bool
 }
 
 // ParseOverrides reads overrides in the spirit of GODEBUG: a comma-separated
 // list where `name` enables a flag, `-name` disables it, and `name=value`
-// enables it with a value — parsed as JSON when it is valid JSON, else taken as
+// enables it with a value — a JSON scalar when it parses as one, else taken as
 // a string. Later entries win. Malformed entries and unknown flags produce
 // warnings, never errors: an override is a local experiment, and must not break
 // a command.
@@ -58,7 +59,7 @@ func parseOverride(item string) (Override, error) {
 	}
 	o := Override{Name: name, Enabled: true}
 	if hasValue {
-		o.Value = parseValue(raw)
+		o.Value, o.HasValue = parseValue(raw), true
 	}
 	return o, nil
 }

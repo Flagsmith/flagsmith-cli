@@ -146,7 +146,7 @@ var segmentCreateCmd = &cobra.Command{
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !cmd.Flags().Changed("rules") {
-			return usageErrorf("a segment needs a rule tree — pass --rules")
+			return missingInputErrorf("a segment needs a rule tree — pass --rules")
 		}
 		cred, projectID, err := projectScopedContext(cmd)
 		if err != nil {
@@ -182,7 +182,7 @@ var segmentUpdateCmd = &cobra.Command{
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !cmd.Flags().Changed("rules") && !cmd.Flags().Changed("description") && !cmd.Flags().Changed("feature") {
-			return usageErrorf("nothing to update")
+			return missingInputErrorf("nothing to update")
 		}
 		cred, projectID, err := projectScopedContext(cmd)
 		if err != nil {
@@ -320,7 +320,7 @@ func readRuleArg(cmd *cobra.Command, arg string) ([]byte, error) {
 func checkRuleDepth(rule *api.SegmentRule) error {
 	for i := range rule.Rules {
 		if len(rule.Rules[i].Rules) > 0 {
-			return usageErrorf("segment rules nest at most two levels (a top-level rule of sub-rules, each holding conditions)")
+			return invalidValueErrorf("segment rules nest at most two levels (a top-level rule of sub-rules, each holding conditions)")
 		}
 	}
 	return nil

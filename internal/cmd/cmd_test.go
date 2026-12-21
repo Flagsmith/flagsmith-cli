@@ -119,11 +119,7 @@ func runWithStdin(stdin io.Reader, args ...string) (string, error) {
 	rootCmd.SetErr(buf)
 	rootCmd.SetIn(stdin)
 	rootCmd.SetArgs(args)
-	prepare()
-	cmd, err := rootCmd.ExecuteC()
-	if err != nil {
-		reportError(cmd, err) // append hint + usage to buf, mirroring Execute
-	}
+	_, _, err := execute()
 	return buf.String(), err
 }
 
@@ -4967,6 +4963,7 @@ func TestFlagUpdateWeight(t *testing.T) {
 		{"over 100 in total", "hero=40", ""}, // filled in below
 		{"not a pair", "hero", "is not <key|id>=<percentage>"},
 		{"not a percentage", "hero=lots", "is not a percentage"},
+		{"not a number", "hero=NaN", "is not a percentage"},
 		{"over 100 on its own", "hero=140", "is not a percentage"},
 		{"negative", "hero=-1", "is not a percentage"},
 		{"the same variant twice", "hero=10,hero=20", "given twice"},
@@ -5977,6 +5974,23 @@ func TestSegmentCreate(t *testing.T) {
 		}
 	})
 
+	t.Run("sends a null property for a percentage split", func(t *testing.T) {
+		f := flagUpdateEnv(t)
+		rule := `{"type":"ALL","rules":[{"type":"ANY","conditions":[{"operator":"PERCENTAGE_SPLIT","value":"25"}]}]}`
+		if out, err := run("", "segment", "create", "rollout", "--rules", rule); err != nil {
+			t.Fatalf("segment create: %v\noutput: %s", err, out)
+		}
+		top := f.lastSegmentBody["rules"].([]any)[0].(map[string]any)
+		cond := top["rules"].([]any)[0].(map[string]any)["conditions"].([]any)[0].(map[string]any)
+		property, present := cond["property"]
+		if !present || property != nil {
+			t.Errorf("property = %v (present %v), want null on the wire", property, present)
+		}
+		if cond["operator"] != "PERCENTAGE_SPLIT" || cond["value"] != "25" {
+			t.Errorf("condition = %v", cond)
+		}
+	})
+
 	t.Run("requires --rules", func(t *testing.T) {
 		flagUpdateEnv(t)
 		_, err := run("", "segment", "create", "x")
@@ -6544,6 +6558,63 @@ func withEnvironments(f *fakeInstance) {
 	f.envs["101"] = []map[string]any{
 		{"id": 1, "name": "Development", "api_key": "WqXhZk8sVY3dGgTqZ9pJmN", "project": 101, "description": "Local dev"},
 		{"id": 2, "name": "Production", "api_key": "K2mVsGdXhZ8kQqZ9pJmNbJ", "project": 101, "description": "Live", "use_v2_feature_versioning": true},
+	}
+}
+
+func TestEnvironmentKeyWithoutProject(t *testing.T) {
+	const key = "K2mVsGdXhZ8kQqZ9pJmNbJ"
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		envKey   string
+		want     string
+		wantGets int
+		wantList int
+		wantErr  string
+	}{
+		{name: "flag list by key", args: []string{"flag", "list", "-e", key}, wantGets: 1},
+		{name: "flag list by SDK key", args: []string{"flag", "list"}, envKey: key, wantGets: 1},
+		{name: "get JSON by key", args: []string{"environment", "get", key, "--jq", ".project"}, want: "101", wantGets: 1},
+		{name: "name requires project", args: []string{"environment", "get", "Production"}, wantErr: "no project"},
+		{name: "unknown key requires project", args: []string{"environment", "get", strings.Repeat("a", 22)}, wantErr: "no project", wantGets: 1},
+		{name: "wrong explicit project", args: []string{"flag", "list", "-e", key, "--project", "999"}, wantErr: "not found in project 999", wantList: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			isolateStorage(t)
+			f := newFakeInstance(t)
+			withEnvironments(f)
+			f.envs["999"] = []map[string]any{}
+			tempRepo(t)
+			setMasterKey(t, f.srv.URL)
+			t.Setenv("FLAGSMITH_API_URL", f.srv.URL)
+			setEnvCred(t, envEnvironmentKey, f.srv.URL, tc.envKey)
+			t.Setenv("FLAGSMITH_SDK_API_URL", f.srv.URL)
+
+			// When
+			out, err := run("", tc.args...)
+
+			// Then
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+			} else if err != nil {
+				t.Fatalf("command: %v\noutput: %s", err, out)
+			}
+			if tc.want != "" && strings.TrimSpace(out) != tc.want {
+				t.Errorf("output = %q, want %q", out, tc.want)
+			}
+			if tc.wantErr == "" && tc.args[0] == "flag" && f.featuresEnv() != "2" {
+				t.Errorf("features environment = %q, want 2", f.featuresEnv())
+			}
+			if got := f.environmentGets(); got != tc.wantGets {
+				t.Errorf("environment retrieves = %d, want %d", got, tc.wantGets)
+			}
+			if got := f.environmentLists(); got != tc.wantList {
+				t.Errorf("environment lists = %d, want %d", got, tc.wantList)
+			}
+		})
 	}
 }
 
@@ -8640,6 +8711,33 @@ func TestUnscopedCredentialIsReportedAsIgnored(t *testing.T) {
 			t.Fatalf("project list: %v", err)
 		}
 	})
+}
+
+func TestLoginIssuerMismatch(t *testing.T) {
+	// Given
+	isolateStorage(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/oauth-authorization-server" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"issuer":"http://localhost:8000",
+			"authorization_endpoint":"http://localhost:8080/oauth/authorize/",
+			"token_endpoint":"http://localhost:8000/o/token/"}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	// When
+	out, err := run("", "login", "--api-url", srv.URL, "--no-browser")
+
+	// Then
+	if err == nil {
+		t.Fatal("login accepted metadata for a different issuer")
+	}
+	for _, want := range []string{"http://localhost:8000", srv.URL, "FLAGSMITH_API_URL", "FLAGSMITH_FRONTEND_URL", scopedEnvName(envAPIKey, srv.URL)} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output = %q, want it to mention %q", out, want)
+		}
+	}
 }
 
 func TestLoginFailsClosedWithoutKeychain(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -135,6 +136,14 @@ func (tr *tracer) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// requests counts the requests sent through every client New returns.
+var requests atomic.Int64
+
+// Requests is how many requests clients from New have sent in this process so
+// far. It counts logical requests: a retried read counts once, however many
+// attempts it took; a redirect followed is a request of its own.
+func Requests() int64 { return requests.Load() }
+
 // transport sets the User-Agent and retries reads, wrapping a base RoundTripper.
 type transport struct {
 	base      http.RoundTripper
@@ -142,6 +151,7 @@ type transport struct {
 }
 
 func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	requests.Add(1)
 	// User-Agent is not negotiable
 	if t.userAgent != "" {
 		req = req.Clone(req.Context())

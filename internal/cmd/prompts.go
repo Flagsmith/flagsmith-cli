@@ -57,7 +57,7 @@ func promptIO(cmd *cobra.Command) prompt.IO {
 
 func selectPrompt(cmd *cobra.Command, flag, label string, options []string, def int) (int, error) {
 	if !interactive() {
-		return 0, usageErrorf("--%s is required without an interactive terminal", flag)
+		return 0, &usageError{msg: fmt.Sprintf("--%s is required without an interactive terminal", flag), code: codeMissingRequiredFlag}
 	}
 	idx, err := prompt.Select(promptIO(cmd), label, options, def)
 	refreshCommandTimeout(cmd)
@@ -66,7 +66,7 @@ func selectPrompt(cmd *cobra.Command, flag, label string, options []string, def 
 
 func textPrompt(cmd *cobra.Command, flag, label, def string) (string, error) {
 	if !interactive() {
-		return "", usageErrorf("--%s is required without an interactive terminal", flag)
+		return "", &usageError{msg: fmt.Sprintf("--%s is required without an interactive terminal", flag), code: codeMissingRequiredFlag}
 	}
 	s, err := prompt.Text(promptIO(cmd), label, def)
 	refreshCommandTimeout(cmd)
@@ -82,7 +82,7 @@ func confirmOrYes(cmd *cobra.Command, label string) (bool, error) {
 		return true, nil
 	}
 	if !interactive() {
-		return false, usageErrorf("pass --yes to confirm %q without an interactive terminal", label)
+		return false, missingInputErrorf("pass --yes to confirm %q without an interactive terminal", label)
 	}
 	ok, err := prompt.Confirm(promptIO(cmd), label)
 	refreshCommandTimeout(cmd)

@@ -7,6 +7,8 @@ import (
 	"io"
 
 	"github.com/charmbracelet/huh"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 )
 
 // IO carries a prompt's streams. All prompts go to ErrOut (stderr).
@@ -33,7 +35,7 @@ func (u unbuffered) Read(p []byte) (int, error) {
 }
 
 // ErrCancelled reports that the user aborted a prompt.
-var ErrCancelled = errors.New("cancelled")
+var ErrCancelled = errcode.New("cancelled", "cancelled")
 
 func run(streams IO, field huh.Field) error {
 	form := huh.NewForm(huh.NewGroup(field)).
