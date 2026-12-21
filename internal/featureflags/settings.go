@@ -155,18 +155,21 @@ func readSwitch(getenv func(string) string, name string, enabled *bool, source *
 // environmentKey is the key for the API at rawURL, scoped to its host the way
 // the CLI's credentials are: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>
 // wherever it's set, and FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY or the
-// built-in key only for the default host.
+// built-in key only for the default host. Its source names the variable it
+// came from, or would come from when it's missing; it is "default" only for
+// the built-in key.
 func environmentKey(getenv func(string) string, rawURL, defaultURL string) (key, source string, err error) {
-	if _, v := envscope.Credential(getenv, EnvEnvironmentKey, rawURL, defaultURL); v != "" {
-		return strings.TrimSpace(v), SourceEnv, nil
+	if name, v := envscope.Credential(getenv, EnvEnvironmentKey, rawURL, defaultURL); v != "" {
+		return strings.TrimSpace(v), SourceEnv + " " + name, nil
 	}
 	if envscope.Host(rawURL) == envscope.Host(defaultURL) {
 		if key := strings.TrimSpace(DefaultEnvironmentKey); key != "" {
 			return key, SourceDefault, nil
 		}
-		return "", SourceDefault, fmt.Errorf("set %s: the built-in environment key is empty", EnvEnvironmentKey)
+		return "", SourceEnv + " " + EnvEnvironmentKey, fmt.Errorf("set %s: the built-in environment key is empty", EnvEnvironmentKey)
 	}
-	return "", SourceDefault, fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", envscope.Name(EnvEnvironmentKey, rawURL), envscope.Host(rawURL), EnvEnvironmentKey)
+	name := envscope.Name(EnvEnvironmentKey, rawURL)
+	return "", SourceEnv + " " + name, fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", name, envscope.Host(rawURL), EnvEnvironmentKey)
 }
 
 // validateURL checks a URL setting is http(s). The error quotes the value as

@@ -95,8 +95,8 @@ func TestLoadSettings(t *testing.T) {
 			name: "a key for Flagsmith's own APIs",
 			env:  map[string]string{EnvEnvironmentKey: "mine"},
 			want: func(s *Settings) {
-				s.EnvironmentKey, s.EnvironmentKeySource = "mine", "env"
-				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "mine", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "mine", "env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY"
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "mine", "env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY"
 			},
 		},
 		{
@@ -104,7 +104,7 @@ func TestLoadSettings(t *testing.T) {
 			env:  map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", acmeKey: "acme"},
 			want: func(s *Settings) {
 				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
-				s.EnvironmentKey, s.EnvironmentKeySource = "acme", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "acme", "env "+acmeKey
 			},
 		},
 		{
@@ -113,8 +113,8 @@ func TestLoadSettings(t *testing.T) {
 			want: func(s *Settings) {
 				s.Enabled = false
 				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
-				s.EnvironmentKey, s.EnvironmentKeySource = "", "default"
-				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "acme", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "", "env "+acmeKey
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "acme", "env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY"
 			},
 			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com for flagsmith.acme.com: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY is only sent to Flagsmith's own APIs; the CLI's own feature flags are disabled",
 		},
@@ -126,9 +126,9 @@ func TestLoadSettings(t *testing.T) {
 			},
 			want: func(s *Settings) {
 				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
-				s.EnvironmentKey, s.EnvironmentKeySource = "acme", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "acme", "env "+acmeKey
 				s.EventsAPIURL, s.EventsAPIURLSource = "https://events.acme.com/", "env"
-				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "acme-events", "env"
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "acme-events", "env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_events_acme_com"
 			},
 		},
 		{
@@ -137,7 +137,7 @@ func TestLoadSettings(t *testing.T) {
 			want: func(s *Settings) {
 				s.EventsEnabled = false
 				s.EventsAPIURL, s.EventsAPIURLSource = "http://localhost:8080/", "env"
-				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", "default"
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", "env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_localhost_8080"
 			},
 			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_localhost_8080 for localhost:8080",
 		},
@@ -171,7 +171,7 @@ func TestLoadSettings(t *testing.T) {
 				s.Enabled, s.EnabledSource = false, "env"
 				s.EventsEnabled, s.EventsEnabledSource = false, "env"
 				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
-				s.EnvironmentKey, s.EnvironmentKeySource = "", "default"
+				s.EnvironmentKey, s.EnvironmentKeySource = "", "env "+acmeKey
 			},
 		},
 		{

@@ -56,8 +56,8 @@ func TestSelfConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, featureflags.Notice, "the first run creates the installation ID, and says so")
 	assert.Regexp(t, `Installation ID\s+[0-9a-f-]{36}\s+.*installation-id`, out)
-	assert.Regexp(t, `SDK API\s+.*\n\s*Events API\s+http://127\.0\.0\.1:\d+/events/\s+env\s*\n\s*Environment key\s+test…\s+env\s*\n\s*Events environment key\s+test…\s+env`, out,
-		"the events API follows the SDK API, and keys are masked")
+	assert.Regexp(t, `SDK API\s+.*\n\s*Events API\s+http://127\.0\.0\.1:\d+/events/\s+env\s*\n\s*Environment key\s+test…\s+env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_127_0_0_1_\d+\s*\n\s*Events environment key\s+test…\s+env FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_127_0_0_1_\d+`, out,
+		"the events API follows the SDK API, keys are masked, and their source names the variable")
 	assert.NotContains(t, out, "test-key")
 	assert.Regexp(t, `Feature flags\s+enabled\s+env\s*\n\s*Telemetry\s+enabled\s+env`, out)
 	assert.Equal(t, int32(1), spawned.Load(), "no cache yet: refresh in the background")
@@ -70,8 +70,9 @@ func TestSelfConfig(t *testing.T) {
 	assert.Regexp(t, `^[0-9a-f-]{36}$`, got["installationId"].Value)
 	assert.Equal(t, resolved{Value: true, Source: "env"}, got["flagsEnabled"])
 	assert.Equal(t, resolved{Value: true, Source: "env"}, got["telemetryEnabled"])
-	assert.Equal(t, resolved{Value: "test…", Source: "env"}, got["environmentKey"])
-	assert.Equal(t, resolved{Value: "test…", Source: "env"}, got["eventsEnvironmentKey"])
+	keySource := "env " + envscope.Name(featureflags.EnvEnvironmentKey, os.Getenv(featureflags.EnvSDKAPIURL))
+	assert.Equal(t, resolved{Value: "test…", Source: keySource}, got["environmentKey"])
+	assert.Equal(t, resolved{Value: "test…", Source: keySource}, got["eventsEnvironmentKey"])
 
 	t.Setenv(featureflags.EnvEventsAPIURL, "")
 	out, err = run("", "self", "config", "--json")
