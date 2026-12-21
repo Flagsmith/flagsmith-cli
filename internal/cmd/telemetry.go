@@ -49,11 +49,6 @@ func sendTelemetryLater(cmd *cobra.Command) {
 
 const selfTelemetryLong = `Inspect and send the CLI's usage telemetry.
 
-Events are queued in the cache directory, never sent on a command's path: a
-background process sends them to Flagsmith's events API, with the environment
-key the CLI's own feature flags use. Events that failed to send are retried
-later, and dropped after 10 days.
-
 Set DO_NOT_TRACK=1 or FLAGSMITH_ON_FLAGSMITH_ENABLED=false to record and send
 nothing. FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL sets the events API.`
 
