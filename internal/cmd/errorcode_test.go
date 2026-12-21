@@ -73,6 +73,7 @@ func TestErrorCodes(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			// When / Then
 			assert.Equal(t, tc.want, errcode.Of(tc.err))
 		})
 	}
@@ -90,6 +91,7 @@ func TestErrorCodeOfAdminAPIErrors(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			// Given
 			isolateStorage(t)
 			t.Setenv("FLAGSMITH_TIMEOUT", "5")
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +102,10 @@ func TestErrorCodeOfAdminAPIErrors(t *testing.T) {
 			t.Cleanup(srv.Close)
 			setMasterKey(t, srv.URL)
 
+			// When
 			_, err := run("", "--api-url", srv.URL, "organisation", "list")
+
+			// Then
 			require.Error(t, err)
 			assert.Equal(t, tc.want, errcode.Of(err))
 		})
@@ -108,6 +113,7 @@ func TestErrorCodeOfAdminAPIErrors(t *testing.T) {
 }
 
 func TestErrorCodeOfParseFailures(t *testing.T) {
+	// Given
 	isolateStorage(t)
 	for want, args := range map[string][]string{
 		"unknown_flag":       {"self", "config", "--nope"},
@@ -115,7 +121,10 @@ func TestErrorCodeOfParseFailures(t *testing.T) {
 		"invalid_args":       {"self", "config", "extra"},
 	} {
 		t.Run(want, func(t *testing.T) {
+			// When
 			_, err := run("", args...)
+
+			// Then
 			assert.Equal(t, want, errcode.Of(err))
 		})
 	}

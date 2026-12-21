@@ -15,6 +15,7 @@ func (e *uncoded) Code() string  { return "" }
 func (e *uncoded) Unwrap() error { return e.err }
 
 func TestOf(t *testing.T) {
+	// Given
 	inner := New("inner", "inner failed")
 	outer := Errorf("outer", "outer failed: %w", inner)
 	tests := []struct {
@@ -32,6 +33,7 @@ func TestOf(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			// When / Then
 			if got := Of(tc.err); got != tc.want {
 				t.Errorf("Of() = %q, want %q", got, tc.want)
 			}
@@ -40,11 +42,16 @@ func TestOf(t *testing.T) {
 }
 
 func TestSentinelsCompareByIdentity(t *testing.T) {
+	// Given
 	a, b := New("same", "same"), New("same", "same")
+
+	// When
+	outer := Errorf("outer", "outer: %w", a)
+
+	// Then
 	if errors.Is(a, b) {
 		t.Error("distinct sentinels must not match")
 	}
-	outer := Errorf("outer", "outer: %w", a)
 	if !errors.Is(outer, a) || outer.Error() != "outer: same" {
 		t.Errorf("Errorf must wrap %%w and keep the message; got %q", outer.Error())
 	}

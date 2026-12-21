@@ -257,14 +257,17 @@ func recorded(t *testing.T) []map[string]any {
 }
 
 func TestRecordsTheCommand(t *testing.T) {
+	// Given
 	enableRecording(t)
 	t.Setenv("CI", "true")
 	t.Setenv("AI_AGENT", "test-agent")
 	before := time.Now()
 
+	// When
 	out, err := run("", "self", "config", "--json")
-	require.NoError(t, err)
 
+	// Then
+	require.NoError(t, err)
 	events := recorded(t)
 	require.Len(t, events, 1)
 	e := events[0]
@@ -298,12 +301,15 @@ func TestRecordsTheCommand(t *testing.T) {
 }
 
 func TestRecordsUsageErrors(t *testing.T) {
+	// Given
 	enableRecording(t)
 
+	// When
 	out, err := run("", "--api-url", "https://flagsmith.acme.com", "--jq", ".", "self", "config", "--nope")
+
+	// Then
 	require.Error(t, err)
 	assert.Contains(t, out, featureflags.Notice, "an invocation ending before it runs still shows the notice")
-
 	events := recorded(t)
 	require.Len(t, events, 1, "an invocation ending before it runs is recorded too")
 	e := events[0]
@@ -332,6 +338,7 @@ func TestRecordsAConfiguredAPI(t *testing.T) {
 }
 
 func TestRecordsTheOrganisationAndRequests(t *testing.T) {
+	// Given
 	f := flagUpdateEnv(t)
 	enableRecording(t)
 	t.Setenv(featureflags.EnvSDKAPIURL, "") // flags from Flagsmith's SaaS; nothing is fetched
@@ -339,11 +346,13 @@ func TestRecordsTheOrganisationAndRequests(t *testing.T) {
 	saasAPIURL = f.srv.URL // the fake instance stands in for Flagsmith's SaaS
 	t.Cleanup(func() { saasAPIURL = prev })
 
+	// When
 	_, err := run("", "organisation", "get", "3")
 	require.NoError(t, err)
 	_, err = run("", "self", "config")
-	require.NoError(t, err)
 
+	// Then
+	require.NoError(t, err)
 	// Both may be recorded in the same millisecond, so find them by command
 	// rather than by queue order.
 	events := map[string]map[string]any{}
@@ -372,6 +381,7 @@ func TestRecordsNothing(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			// Given
 			enableRecording(t)
 			prev := telemetry.Linger
 			telemetry.Linger = 0
@@ -379,18 +389,26 @@ func TestRecordsNothing(t *testing.T) {
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
+
+			// When
 			_, _ = run("", tc.args...)
+
+			// Then
 			assert.Empty(t, recorded(t))
 		})
 	}
 }
 
 func TestRecordingSpawnsASender(t *testing.T) {
+	// Given
 	enableRecording(t)
 	_, spawned := enableTelemetry(t, 202)
 	recordEvents = true
 
+	// When
 	_, err := run("", "self", "config")
+
+	// Then
 	require.NoError(t, err)
 	assert.Len(t, recorded(t), 1)
 	assert.Equal(t, int32(1), spawned.Load(), "a sender is started for the event")
@@ -427,6 +445,7 @@ func runProcess(t *testing.T, args ...string) (stdout, stderr string) {
 }
 
 func TestOutputStreamsAndSizes(t *testing.T) {
+	// Given
 	enableRecording(t)
 	old := &cobra.Command{Use: "old", Deprecated: "use new instead", Run: func(cmd *cobra.Command, args []string) {
 		fmt.Fprint(cmd.OutOrStdout(), "old output\n")
@@ -455,10 +474,15 @@ func TestOutputStreamsAndSizes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Given
 			dir, err := telemetry.Dir()
 			require.NoError(t, err)
 			require.NoError(t, os.RemoveAll(dir))
+
+			// When
 			out, errOut := runProcess(t, tc.args...)
+
+			// Then
 			if tc.wantOut == "" {
 				assert.Empty(t, out)
 			} else {

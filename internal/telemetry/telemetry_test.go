@@ -464,6 +464,7 @@ func TestMaybeSpawn(t *testing.T) {
 }
 
 func TestCommandEvent(t *testing.T) {
+	// Given
 	start := time.UnixMilli(1797600131000)
 	inv := Invocation{
 		InstallationID: "3f2c8a1e-0000-4000-8000-00000000e91a",
@@ -479,12 +480,17 @@ func TestCommandEvent(t *testing.T) {
 	}
 
 	t.Run("in an AI agent, in CI, with an organisation", func(t *testing.T) {
+		// Given
 		t.Setenv("AI_AGENT", "claude_code")
 		t.Setenv("CI", "true")
 		inv := inv
 		inv.OrganisationID = 13
 		inv.ErrorCode = "not_logged_in"
+
+		// When
 		e := CommandEvent(inv)
+
+		// Then
 		assert.Equal(t, "flagsmith.cli.command.executed", e.Event)
 		assert.Equal(t, "cli.3f2c8a1e-0000-4000-8000-00000000e91a", e.Identifier)
 		assert.Equal(t, int64(1797600131000), e.Timestamp)
@@ -498,9 +504,14 @@ func TestCommandEvent(t *testing.T) {
 	})
 
 	t.Run("neither, nor an organisation", func(t *testing.T) {
+		// Given
 		t.Setenv("CI", "")
 		t.Setenv("AI_AGENT", "")
+
+		// When
 		e := CommandEvent(inv)
+
+		// Then
 		assert.Equal(t, false, e.Metadata["flagsmith.cli.ci"])
 		assert.NotContains(t, e.Metadata, "flagsmith.organisation.id")
 		assert.NotContains(t, e.Metadata, "flagsmith.cli.error.code", "omitted, not empty")
