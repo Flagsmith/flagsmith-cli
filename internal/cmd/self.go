@@ -33,10 +33,15 @@ func noteOrganisation(id int) {
 	}
 }
 
+// featureFlagsStarted reports whether startFeatureFlags ran in this invocation.
+// A usage error, --help or --version end an invocation before it does.
+var featureFlagsStarted bool
+
 // startFeatureFlags loads the CLI's own feature flags for this invocation. It
 // never fails a command: a misconfiguration warns, and flags fall back to their
 // defaults.
 func startFeatureFlags(cmd *cobra.Command) {
+	featureFlagsStarted = true
 	errOut := cmd.ErrOrStderr()
 	// Background processes don't spawn refreshes of their own, and have no one
 	// to warn or notify.

@@ -69,7 +69,7 @@ func runFlagUpdate(cmd *cobra.Command, args []string) error {
 		return hintf(usageErrorf("--weight and --identifier are mutually exclusive"),
 			"An identity is served one concrete value, not a distribution — use --value.")
 	case !m.enable && !m.disable && !m.setValue && !m.setPriority && len(flagWeightFlags) == 0:
-		return usageErrorf("nothing to update — pass --enable, --disable, --value, --weight, or --priority")
+		return missingInputErrorf("nothing to update — pass --enable, --disable, --value, --weight, or --priority")
 	case cmd.Flags().Changed("type") && !m.setValue:
 		return usageErrorf("--type only applies together with --value")
 	}
@@ -102,14 +102,14 @@ func parseWeights(args []string) ([]weightRef, error) {
 		for _, pair := range strings.Split(arg, ",") {
 			ref, raw, ok := strings.Cut(strings.TrimSpace(pair), "=")
 			if !ok || ref == "" || raw == "" {
-				return nil, usageErrorf("--weight %q is not <key|id>=<percentage>", pair)
+				return nil, invalidValueErrorf("--weight %q is not <key|id>=<percentage>", pair)
 			}
 			weight, err := strconv.ParseFloat(raw, 64)
 			if err != nil || math.IsNaN(weight) || weight < 0 || weight > 100 {
-				return nil, usageErrorf("--weight %s: %q is not a percentage between 0 and 100", ref, raw)
+				return nil, invalidValueErrorf("--weight %s: %q is not a percentage between 0 and 100", ref, raw)
 			}
 			if ref == controlVariantKey {
-				return nil, hintf(usageErrorf("%q is not a variant", controlVariantKey),
+				return nil, hintf(invalidValueErrorf("%q is not a variant", controlVariantKey),
 					"Whatever the variants leave unallocated serves the flag's own value — set it with --value.")
 			}
 			// Two references to one variant are caught after they resolve, in
@@ -153,7 +153,7 @@ func mergeWeights(feature *api.Feature, current variantWeights, refs []weightRef
 		// an unknown key as a new variant, so a typo would silently add one.
 		option := findVariant(feature, r.ref)
 		if option == nil {
-			return nil, hintf(usageErrorf("%q is not a variant of %s", r.ref, feature.Name),
+			return nil, hintf(invalidValueErrorf("%q is not a variant of %s", r.ref, feature.Name),
 				"Run `flagsmith feature variant list %s` to see its variants, or `flagsmith feature variant add %s` to add one.",
 				feature.Name, feature.Name)
 		}
@@ -172,7 +172,7 @@ func mergeWeights(feature *api.Feature, current variantWeights, refs []weightRef
 		total += weights[o.ID]
 	}
 	if total > 100+weightTolerance {
-		return nil, usageErrorf("the merged weights add up to %s%%, over the 100%% available", formatWeight(total))
+		return nil, invalidValueErrorf("the merged weights add up to %s%%, over the 100%% available", formatWeight(total))
 	}
 	return variants, nil
 }
@@ -233,7 +233,7 @@ func applyFlagMutation(cmd *cobra.Command, name string, m flagMutation) error {
 	// as 0/1/2 — so there is no upper bound to check against. The server rejects
 	// a priority that would collide with another override.
 	if m.setPriority && m.priority < 0 {
-		return usageErrorf("--priority %d is negative", m.priority)
+		return invalidValueErrorf("--priority %d is negative", m.priority)
 	}
 
 	state := api.FlagStateUpdate{}
@@ -365,7 +365,7 @@ var flagDeleteCmd = &cobra.Command{
 		hasIdentifier := cmd.Flags().Changed("identifier")
 		switch {
 		case !hasSegment && !hasIdentifier:
-			return usageErrorf("provide --segment <id> or --identifier <id> to delete an override")
+			return missingInputErrorf("provide --segment <id> or --identifier <id> to delete an override")
 		case hasSegment && hasIdentifier:
 			return usageErrorf("--segment and --identifier are mutually exclusive")
 		}
@@ -501,16 +501,16 @@ func inferFeatureValue(raw, typeFlag string) (api.FeatureValue, error) {
 		return api.FeatureValue{Type: "string", Value: raw}, nil
 	case "integer":
 		if _, err := strconv.Atoi(raw); err != nil {
-			return api.FeatureValue{}, usageErrorf("--value %q is not an integer", raw)
+			return api.FeatureValue{}, invalidValueErrorf("--value %q is not an integer", raw)
 		}
 		return api.FeatureValue{Type: "integer", Value: raw}, nil
 	case "boolean":
 		if raw != "true" && raw != "false" {
-			return api.FeatureValue{}, usageErrorf("--value %q is not a boolean (use true or false)", raw)
+			return api.FeatureValue{}, invalidValueErrorf("--value %q is not a boolean (use true or false)", raw)
 		}
 		return api.FeatureValue{Type: "boolean", Value: raw}, nil
 	default:
-		return api.FeatureValue{}, usageErrorf("invalid --type %q (want string, integer, or boolean)", typeFlag)
+		return api.FeatureValue{}, invalidValueErrorf("invalid --type %q (want string, integer, or boolean)", typeFlag)
 	}
 }
 

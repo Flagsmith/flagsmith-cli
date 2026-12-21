@@ -66,6 +66,7 @@ type Options struct {
 func Start(opts Options) {
 	s := &state{settings: opts.Settings, overrides: opts.Overrides}
 	defer func() { active.Store(s) }()
+	noted.Store(0)
 	if !s.settings.Enabled && !s.settings.EventsEnabled {
 		return
 	}

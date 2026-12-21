@@ -119,11 +119,7 @@ func runWithStdin(stdin io.Reader, args ...string) (string, error) {
 	rootCmd.SetErr(buf)
 	rootCmd.SetIn(stdin)
 	rootCmd.SetArgs(args)
-	prepare()
-	cmd, err := rootCmd.ExecuteC()
-	if err != nil {
-		reportError(cmd, err) // append hint + usage to buf, mirroring Execute
-	}
+	_, _, err := execute()
 	return buf.String(), err
 }
 

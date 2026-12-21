@@ -403,3 +403,36 @@ func TestCheckRedirectCapsHops(t *testing.T) {
 		t.Errorf("err = %q, want it to name the cap in words", got)
 	}
 }
+
+func TestRequestsCountsLogicalRequests(t *testing.T) {
+	// Given
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&hits, 1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	client := New("ua")
+	before := Requests()
+
+	// When
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req, _ := http.NewRequest(method, srv.URL, nil)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+
+	// Then
+	if got := Requests() - before; got != 2 {
+		t.Errorf("Requests() grew by %d, want 2: the retried GET counts once", got)
+	}
+	if got := atomic.LoadInt32(&hits); got != 3 {
+		t.Errorf("hits = %d, want 3", got)
+	}
+}
