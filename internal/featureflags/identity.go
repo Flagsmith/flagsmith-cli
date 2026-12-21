@@ -1,6 +1,7 @@
 package featureflags
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"os"
@@ -8,6 +9,9 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
+
+	"github.com/gofrs/flock"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/version"
 )
@@ -52,26 +56,36 @@ func readID(path string) string {
 // ensureInstallationID returns the installation ID, creating it on first use.
 // created reports whether this call created it.
 //
-// Invocations racing on a first run each write their own ID, and the last
-// write wins. That is harmless: only the background refresh sends the ID to
-// Flagsmith, and it reads it back from the file.
+// First runs racing each other agree on one ID: the one that takes the lock
+// writes it, and the others read it once they get the lock. Without the lock,
+// each would write its own, and Windows refuses a rename onto a file another
+// is renaming into place.
 func ensureInstallationID() (id string, created bool, err error) {
 	path, err := InstallationIDPath()
 	if err != nil {
 		return "", false, err
 	}
-	for range 3 {
-		if id := readID(path); id != "" {
-			return id, false, nil
-		}
-		id = newUUID()
-		// Windows refuses a rename onto a file another racer is renaming
-		// into place; that racer's ID is then there to read.
-		if err = writeFileAtomic(path, []byte(id+"\n")); err == nil {
-			return id, true, nil
-		}
+	if id := readID(path); id != "" {
+		return id, false, nil
 	}
-	return "", false, err
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", false, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	lock := flock.New(path + ".lock")
+	if _, err := lock.TryLockContext(ctx, 10*time.Millisecond); err != nil {
+		return "", false, err
+	}
+	defer lock.Close() // releases; the file stays, see refreshLock
+	if id := readID(path); id != "" {
+		return id, false, nil
+	}
+	id = newUUID()
+	if err := writeFileAtomic(path, []byte(id+"\n")); err != nil {
+		return "", false, err
+	}
+	return id, true, nil
 }
 
 // newUUID returns a random (version 4) UUID.
