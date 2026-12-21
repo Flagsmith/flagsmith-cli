@@ -9,7 +9,7 @@ repos:
       - id: check-merge-conflict
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1-1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
 
@@ -26,7 +26,7 @@ repos:
       - id: golangci-lint-config-verify
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 45.35.0
+    rev: 45.47.1
     hooks:
       # The lint workflow runs this too. It cannot run on pre-commit.ci, whose
       # 250MiB tier limit this hook's 400MiB node environment does not fit.
