@@ -25,15 +25,16 @@ func senderLock() (*flock.Flock, error) {
 	return flock.New(filepath.Join(dir, "telemetry.lock")), nil
 }
 
-// senderAlive reports whether a sender holds the lock.
+// senderAlive reports whether a sender holds the lock. It answers yes when the
+// lock can't be checked: a sender started then would fail the same way.
 func senderAlive() bool {
 	l, err := senderLock()
 	if err != nil {
-		return false
+		return true
 	}
 	ok, err := l.TryLock()
 	if ok {
 		_ = l.Close()
 	}
-	return err == nil && !ok
+	return err != nil || !ok
 }

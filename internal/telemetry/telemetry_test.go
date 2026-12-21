@@ -276,6 +276,22 @@ func TestSendInBackgroundLingersForMoreEvents(t *testing.T) {
 	assert.False(t, senderAlive(), "and released the lock")
 }
 
+func TestNoSpawnWhenTheLockCantBeChecked(t *testing.T) {
+	// Given
+	spawns := isolate(t)
+	record(t, event("queued", time.Now()))
+	dir, err := stateDir()
+	require.NoError(t, err)
+	// A directory where the lock file should be: it can't be opened.
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "telemetry.lock"), 0o700))
+
+	// When
+	MaybeSpawn(settings(t, "http://127.0.0.1:9/"))
+
+	// Then
+	assert.Zero(t, spawns.Load(), "a sender started now would fail the same way")
+}
+
 func TestSendInBackgroundHonoursBackoffAndLock(t *testing.T) {
 	isolate(t)
 	api := newEventsAPI(t, `{}`, http.StatusAccepted)
