@@ -84,7 +84,7 @@ Configuration:
 
     FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags or send telemetry
     FLAGSMITH_ON_FLAGSMITH_SDK_API_URL      the SDK API to fetch flags from
-    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the client-side key to fetch flags and send telemetry with
+    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the environment key to fetch flags and send telemetry with
     FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL   the events API to send telemetry to
     DO_NOT_TRACK                            1 to never fetch flags or send telemetry`
 

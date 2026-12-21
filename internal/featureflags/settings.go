@@ -108,16 +108,9 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	if err := validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, getenv, DefaultEventsAPIURL, "the built-in events API URL"); err != nil {
 		return s, err
 	}
-	switch {
-	case s.SDKAPIURL == "/" || s.EnvironmentKey == "":
+	if s.SDKAPIURL == "/" || s.EnvironmentKey == "" {
 		// Only a build can leave these empty; there is nothing to fetch from.
 		s.Enabled, s.EnabledSource = false, SourceDefault
-	case strings.HasPrefix(s.EnvironmentKey, "ser."):
-		name := EnvEnvironmentKey
-		if s.EnvironmentKeySource == SourceDefault {
-			name = "the built-in environment key"
-		}
-		return s, fmt.Errorf("%s holds a server-side key, which is a secret: use the environment's client-side key", name)
 	}
 	return s, nil
 }

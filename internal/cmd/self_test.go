@@ -89,16 +89,16 @@ func TestSelfConfigDoNotTrack(t *testing.T) {
 	assert.Equal(t, resolved{Value: false, Source: "env"}, got["flagsmithOnFlagsmithEnabled"])
 }
 
-func TestSelfConfigServerSideKey(t *testing.T) {
+func TestSelfConfigBadSetting(t *testing.T) {
 	enableSelfFlags(t, 200, "[]")
-	t.Setenv(featureflags.EnvEnvironmentKey, "ser.secret")
+	t.Setenv(featureflags.EnvSDKAPIURL, "edge.example.com")
 	out, err := run("", "self", "config")
-	require.ErrorContains(t, err, "server-side key")
+	require.ErrorContains(t, err, `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL`)
 	assert.NotContains(t, out, "Warning:", "self config reports it once, as its error")
 
 	out, err = run("", "self", "flag", "list")
 	require.NoError(t, err)
-	assert.Contains(t, out, "Warning: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY holds a server-side key, which is a secret: use the environment's client-side key; the CLI's own feature flags and telemetry are disabled")
+	assert.Contains(t, out, `Warning: FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL; the CLI's own feature flags and telemetry are disabled`)
 }
 
 func TestSelfFlagListNeverFetched(t *testing.T) {
