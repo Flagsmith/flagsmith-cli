@@ -6,13 +6,16 @@ import (
 	"io"
 	"testing"
 
-	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 	"github.com/spf13/cobra"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 )
 
-// fakeStderrTTY makes the animation think it has a terminal to draw on.
+// fakeStderrTTY makes the animation think it has a terminal to draw on, with
+// no FLAGSMITH_DEBUG to keep it off.
 func fakeStderrTTY(t *testing.T, on bool) {
 	t.Helper()
+	t.Setenv("FLAGSMITH_DEBUG", "")
 	orig := stderrIsTTY
 	stderrIsTTY = func() bool { return on }
 	t.Cleanup(func() { stderrIsTTY = orig })
