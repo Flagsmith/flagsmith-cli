@@ -21,7 +21,7 @@ The CLI sends an anonymous installation ID (not a machine ID!)
 along with general information on the CLI version, platform,
 command invoked, and the Flagsmith organisation in use.
 
-Opt out with DO_NOT_TRACK=1, or FLAGSMITH_ON_FLAGSMITH_ENABLED=false.
+Opt out with DO_NOT_TRACK=1, or FLAGSMITH_ON_FLAGSMITH_EVENTS_ENABLED=false.
 Check details with these commands:
 
   flagsmith self config
@@ -67,7 +67,7 @@ func Start(opts Options) {
 	s := &state{settings: opts.Settings, overrides: opts.Overrides}
 	defer func() { active.Store(s) }()
 	noted.Store(0)
-	if !s.settings.Enabled {
+	if !s.settings.Enabled && !s.settings.EventsEnabled {
 		return
 	}
 	id, created, err := ensureInstallationID()
@@ -78,6 +78,9 @@ func Start(opts Options) {
 		fmt.Fprint(opts.Notice, Notice)
 	}
 	s.installationID = id
+	if !s.settings.Enabled {
+		return
+	}
 	doc := readDocument()
 	if doc.matches(s.settings, Identifier(id)) {
 		s.doc = doc

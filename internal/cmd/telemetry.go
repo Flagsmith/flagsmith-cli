@@ -21,13 +21,10 @@ import (
 // telemetrySendBackground is `self telemetry send --background`.
 var telemetrySendBackground bool
 
-// telemetrySettings are the settings telemetry runs on, which it shares with
-// the CLI's own flags; an invalid setting disables both.
+// telemetrySettings are the settings telemetry runs on: an invalid one has
+// turned it off.
 func telemetrySettings() featureflags.Settings {
-	s, err := featureflags.LoadSettings(os.Getenv)
-	if err != nil {
-		s.Enabled = false
-	}
+	s, _ := featureflags.LoadSettings(os.Getenv)
 	return s
 }
 
@@ -152,8 +149,8 @@ The CLI records one event per command: the command and the names of the flags
 used (never their values or arguments), how long it took, how it ended, and
 whether it ran in CI or under an AI agent, with the anonymous installation ID.
 
-Set DO_NOT_TRACK=1 or FLAGSMITH_ON_FLAGSMITH_ENABLED=false to record and send
-nothing. FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL sets the events API.`
+Set DO_NOT_TRACK=1 or FLAGSMITH_ON_FLAGSMITH_EVENTS_ENABLED=false to record and
+send nothing. FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL sets the events API.`
 
 var selfTelemetryCmd = &cobra.Command{
 	Use:   "telemetry",

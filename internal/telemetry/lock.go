@@ -10,10 +10,7 @@ import (
 
 var errLocked = errors.New("another telemetry send is in progress")
 
-// senderLock is the lock a sender holds while it sends. It is an OS file lock,
-// which the kernel releases when its process exits, so a sender that crashes
-// holding it doesn't keep it. Releasing it leaves the file in place: removing
-// it could let two processes lock different files at the same path.
+// senderLock is the OS file lock a sender holds while it sends; releasing it must leave the file in place.
 func senderLock() (*flock.Flock, error) {
 	dir, err := stateDir()
 	if err != nil {
