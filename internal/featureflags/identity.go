@@ -77,7 +77,7 @@ func ensureInstallationID() (id string, created bool, err error) {
 	if _, err := lock.TryLockContext(ctx, 10*time.Millisecond); err != nil {
 		return "", false, err
 	}
-	defer lock.Close() // releases; the file stays, see refreshLock
+	defer lock.Close() // releases; the lock file stays so every racer locks the same file
 	if id := readID(path); id != "" {
 		return id, false, nil
 	}
