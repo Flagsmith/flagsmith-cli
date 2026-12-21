@@ -51,7 +51,7 @@ func newEventsAPI(t *testing.T, body string, statuses ...int) *eventsAPI {
 	api := &eventsAPI{}
 	api.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/v1/events", r.URL.Path)
-		assert.Equal(t, "test-key", r.Header.Get("X-Environment-Key"))
+		assert.Equal(t, "events-key", r.Header.Get("X-Environment-Key"), "the events API's key, not the flags'")
 		assert.Equal(t, "flagsmith-cli-test", r.Header.Get("User-Agent"))
 		var batch struct {
 			Events []map[string]any `json:"events"`
@@ -83,7 +83,7 @@ func settings(t *testing.T, eventsURL string) featureflags.Settings {
 		return map[string]string{
 			featureflags.EnvEventsAPIURL:                             eventsURL,
 			featureflags.EnvEnvironmentKey:                           "test-key",
-			envscope.Name(featureflags.EnvEnvironmentKey, eventsURL): "test-key",
+			envscope.Name(featureflags.EnvEnvironmentKey, eventsURL): "events-key",
 		}[k]
 	})
 	require.NoError(t, err)
