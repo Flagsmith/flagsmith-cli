@@ -132,7 +132,7 @@ var selfConfigCmd = &cobra.Command{
 			return err
 		}
 		installation := resolved{Value: nil, Source: featureflags.SourceDefault}
-		installationSource := "-"
+		installationSource := featureflags.SourceDefault
 		if id := featureflags.InstallationID(); id != "" {
 			installation.Value = id
 			if path, err := featureflags.InstallationIDPath(); err == nil {

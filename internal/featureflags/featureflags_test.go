@@ -113,7 +113,7 @@ func TestLoadSettings(t *testing.T) {
 			want: func(s *Settings) {
 				s.Enabled = false
 				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
-				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+				s.EnvironmentKey, s.EnvironmentKeySource = "", "default"
 				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "acme", "env"
 			},
 			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com for flagsmith.acme.com: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY is only sent to Flagsmith's own APIs; the CLI's own feature flags are disabled",
@@ -137,7 +137,7 @@ func TestLoadSettings(t *testing.T) {
 			want: func(s *Settings) {
 				s.EventsEnabled = false
 				s.EventsAPIURL, s.EventsAPIURLSource = "http://localhost:8080/", "env"
-				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", ""
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", "default"
 			},
 			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_localhost_8080 for localhost:8080",
 		},
@@ -171,7 +171,7 @@ func TestLoadSettings(t *testing.T) {
 				s.Enabled, s.EnabledSource = false, "env"
 				s.EventsEnabled, s.EventsEnabledSource = false, "env"
 				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
-				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+				s.EnvironmentKey, s.EnvironmentKeySource = "", "default"
 			},
 		},
 		{
@@ -179,7 +179,7 @@ func TestLoadSettings(t *testing.T) {
 			env:  map[string]string{EnvEnabled: "maybe"},
 			want: func(s *Settings) {
 				s.Enabled = false
-				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+				s.EnvironmentKey, s.EnvironmentKeySource = "", "default"
 			},
 			wantErr: `FLAGSMITH_ON_FLAGSMITH_ENABLED="maybe" is not a boolean; the CLI's own feature flags are disabled`,
 		},
@@ -189,7 +189,7 @@ func TestLoadSettings(t *testing.T) {
 			want: func(s *Settings) {
 				s.Enabled = false
 				s.SDKAPIURL, s.SDKAPIURLSource = "edge.api.flagsmith.com/", "env"
-				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+				s.EnvironmentKey, s.EnvironmentKeySource = "", "default"
 			},
 			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com" is not an http(s) URL; the CLI's own feature flags are disabled`,
 		},
@@ -199,7 +199,7 @@ func TestLoadSettings(t *testing.T) {
 			want: func(s *Settings) {
 				s.EventsEnabled = false
 				s.EventsAPIURL, s.EventsAPIURLSource = "/", "env"
-				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", ""
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", "default"
 			},
 			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="/" is not an http(s) URL; telemetry is disabled`,
 		},

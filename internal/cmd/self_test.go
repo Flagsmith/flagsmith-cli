@@ -96,6 +96,10 @@ func TestSelfConfigDoNotTrack(t *testing.T) {
 	assert.Equal(t, resolved{Value: nil, Source: "default"}, got["installationId"])
 	assert.Equal(t, resolved{Value: false, Source: "env"}, got["flagsEnabled"])
 	assert.Equal(t, resolved{Value: false, Source: "env"}, got["telemetryEnabled"])
+
+	out, err = run("", "self", "config")
+	require.NoError(t, err)
+	assert.Regexp(t, `Installation ID\s+-\s+default`, out, "a missing value reads as in flagsmith config")
 }
 
 func TestSelfConfigKeys(t *testing.T) {

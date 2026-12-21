@@ -78,14 +78,16 @@ type Settings struct {
 // error saying so; the other half is unaffected.
 func LoadSettings(getenv func(string) string) (Settings, error) {
 	s := Settings{
-		Enabled:             true,
-		EnabledSource:       SourceDefault,
-		SDKAPIURL:           normaliseURL(DefaultSDKAPIURL),
-		SDKAPIURLSource:     SourceDefault,
-		EventsEnabled:       true,
-		EventsEnabledSource: SourceDefault,
-		EventsAPIURL:        normaliseURL(DefaultEventsAPIURL),
-		EventsAPIURLSource:  SourceDefault,
+		Enabled:                    true,
+		EnabledSource:              SourceDefault,
+		SDKAPIURL:                  normaliseURL(DefaultSDKAPIURL),
+		SDKAPIURLSource:            SourceDefault,
+		EnvironmentKeySource:       SourceDefault,
+		EventsEnabled:              true,
+		EventsEnabledSource:        SourceDefault,
+		EventsAPIURL:               normaliseURL(DefaultEventsAPIURL),
+		EventsAPIURLSource:         SourceDefault,
+		EventsEnvironmentKeySource: SourceDefault,
 	}
 	if v := strings.TrimSpace(getenv(EnvSDKAPIURL)); v != "" {
 		s.SDKAPIURL = normaliseURL(v)
@@ -162,9 +164,9 @@ func environmentKey(getenv func(string) string, rawURL, defaultURL string) (key,
 		if key := strings.TrimSpace(DefaultEnvironmentKey); key != "" {
 			return key, SourceDefault, nil
 		}
-		return "", "", fmt.Errorf("set %s: the built-in environment key is empty", EnvEnvironmentKey)
+		return "", SourceDefault, fmt.Errorf("set %s: the built-in environment key is empty", EnvEnvironmentKey)
 	}
-	return "", "", fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", envscope.Name(EnvEnvironmentKey, rawURL), envscope.Host(rawURL), EnvEnvironmentKey)
+	return "", SourceDefault, fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", envscope.Name(EnvEnvironmentKey, rawURL), envscope.Host(rawURL), EnvEnvironmentKey)
 }
 
 // validateURL checks a URL setting is http(s). The error quotes the value as
