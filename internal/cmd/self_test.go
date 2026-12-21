@@ -79,7 +79,7 @@ func TestSelfConfig(t *testing.T) {
 	require.NoError(t, err)
 	got = nil
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
-	assert.Equal(t, resolved{Value: "https://events.api.flagsmith.com/", Source: "default"}, got["eventsApiUrl"])
+	assert.Equal(t, resolved{Value: featureflags.DefaultEventsAPIURL, Source: "default"}, got["eventsApiUrl"])
 	assert.Regexp(t, `"sdkApiUrl": \{[^}]*\},\s*"eventsApiUrl"`, out, "eventsApiUrl follows sdkApiUrl")
 }
 

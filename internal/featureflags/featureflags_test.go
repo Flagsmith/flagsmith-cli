@@ -81,7 +81,7 @@ func TestLoadSettings(t *testing.T) {
 			EnvironmentKey: DefaultEnvironmentKey, EnvironmentKeySource: "default",
 			EventsEnabled: true, EventsEnabledSource: "default",
 			EventsAPIURL: DefaultEventsAPIURL, EventsAPIURLSource: "default",
-			EventsEnvironmentKey: DefaultEnvironmentKey, EventsEnvironmentKeySource: "default",
+			EventsEnvironmentKey: DefaultEventsEnvironmentKey, EventsEnvironmentKeySource: "default",
 		}
 	}
 	cases := []struct {
@@ -230,29 +230,60 @@ func TestLoadSettings(t *testing.T) {
 }
 
 func TestBuildDefaults(t *testing.T) {
-	// Given
-	prevURL, prevKey := DefaultSDKAPIURL, DefaultEnvironmentKey
-	t.Cleanup(func() { DefaultSDKAPIURL, DefaultEnvironmentKey = prevURL, prevKey })
-	DefaultSDKAPIURL, DefaultEnvironmentKey = "https://flagsmith.acme.com/api/v1", "acme"
+	build := func(t *testing.T, sdkURL, key, eventsURL, eventsKey string) {
+		prev := [4]string{DefaultSDKAPIURL, DefaultEnvironmentKey, DefaultEventsAPIURL, DefaultEventsEnvironmentKey}
+		t.Cleanup(func() {
+			DefaultSDKAPIURL, DefaultEnvironmentKey, DefaultEventsAPIURL, DefaultEventsEnvironmentKey = prev[0], prev[1], prev[2], prev[3]
+		})
+		DefaultSDKAPIURL, DefaultEnvironmentKey, DefaultEventsAPIURL, DefaultEventsEnvironmentKey = sdkURL, key, eventsURL, eventsKey
+	}
 
-	// When
-	got := settings(t, nil)
+	t.Run("flags of one's own keep telemetry on its own key", func(t *testing.T) {
+		// Given
+		build(t, "https://flagsmith.acme.com/api/v1", "acme", DefaultEventsAPIURL, DefaultEventsEnvironmentKey)
 
-	// Then
-	assert.Equal(t, "https://flagsmith.acme.com/api/v1/", got.SDKAPIURL)
-	assert.Equal(t, "acme", got.EnvironmentKey)
-	assert.Equal(t, "acme", got.EventsEnvironmentKey)
-	assert.Equal(t, "env-key", settings(t, map[string]string{EnvEnvironmentKey: "env-key"}).EnvironmentKey,
-		"the environment still overrides a build's default")
+		// When
+		got := settings(t, nil)
 
-	// When
-	DefaultEnvironmentKey = ""
-	got, err := LoadSettings(func(string) string { return "" })
+		// Then
+		assert.Equal(t, "https://flagsmith.acme.com/api/v1/", got.SDKAPIURL)
+		assert.Equal(t, "acme", got.EnvironmentKey)
+		assert.Equal(t, "release-key", got.EventsEnvironmentKey, "a build's flags key isn't sent to its events API")
+		assert.Equal(t, "env-key", settings(t, map[string]string{EnvEnvironmentKey: "env-key"}).EnvironmentKey,
+			"the environment still overrides a build's default")
+	})
 
-	// Then
-	require.ErrorContains(t, err, "the built-in environment key is empty")
-	assert.False(t, got.Enabled)
-	assert.False(t, got.EventsEnabled)
+	t.Run("a build without defaults has neither, quietly", func(t *testing.T) {
+		// Given
+		build(t, "", "", "", "")
+
+		// When
+		got, err := LoadSettings(func(string) string { return "" })
+
+		// Then
+		require.NoError(t, err)
+		assert.False(t, got.Enabled)
+		assert.False(t, got.EventsEnabled)
+		assert.Equal(t, SourceDefault, got.EnabledSource)
+		assert.Equal(t, SourceDefault, got.EventsEnabledSource)
+	})
+
+	t.Run("a build without defaults takes them from the environment", func(t *testing.T) {
+		// Given
+		build(t, "", "", "", "")
+
+		// When
+		got := settings(t, map[string]string{
+			EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1",
+			"FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com": "acme",
+			EnvEnvironmentKey: "unscoped",
+		})
+
+		// Then
+		assert.True(t, got.Enabled)
+		assert.Equal(t, "acme", got.EnvironmentKey, "only the scoped key: there are no default APIs")
+		assert.False(t, got.EventsEnabled)
+	})
 }
 
 func TestParseOverrides(t *testing.T) {
@@ -573,9 +604,9 @@ func TestOrganisationTrait(t *testing.T) {
 	isolate(t)
 	srv, bodies := sdkAPI(t, "[]")
 	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
-	prev := saasSDKAPIURL
-	saasSDKAPIURL = s.SDKAPIURL // the fake stands in for Flagsmith's SaaS
-	t.Cleanup(func() { saasSDKAPIURL = prev })
+	prev := DefaultSDKAPIURL
+	DefaultSDKAPIURL = s.SDKAPIURL // the fake stands in for Flagsmith's SaaS
+	t.Cleanup(func() { DefaultSDKAPIURL = prev })
 
 	NoteOrganisation(13)
 	assert.Zero(t, readOrganisation(), "nothing is noted before Start: flags may be disabled")

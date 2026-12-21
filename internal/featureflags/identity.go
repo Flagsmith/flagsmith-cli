@@ -116,7 +116,7 @@ func traits(s Settings) map[string]any {
 		"cli.os.type":   osType(runtime.GOOS),
 		"cli.host.arch": hostArch(runtime.GOARCH),
 	}
-	if id := readOrganisation(); id != 0 && s.SDKAPIURL == saasSDKAPIURL {
+	if id := readOrganisation(); id != 0 && onDefaultSDKAPI(s) {
 		t["organisation.id"] = id
 	}
 	return t
