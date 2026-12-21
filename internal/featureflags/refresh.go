@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -17,16 +16,13 @@ import (
 	"time"
 
 	flagsmith "github.com/Flagsmith/flagsmith-go-client/v5"
+	"github.com/gofrs/flock"
 )
 
 const (
 	// Backoff is the least time between background refreshes, so an offline
 	// machine or a failing API isn't asked again on every invocation.
 	Backoff = 5 * time.Minute
-
-	// lockTTL is how long a refresh may hold the lock before another one
-	// presumes it died and takes over.
-	lockTTL = 2 * time.Minute
 
 	// backgroundTimeout bounds a background refresh, which nobody waits for.
 	backgroundTimeout = 30 * time.Second
@@ -201,22 +197,41 @@ var errLocked = errors.New("another refresh is in progress")
 // lockWait takes the refresh lock, waiting for one in progress to finish —
 // within ctx, which a background refresh bounds.
 func lockWait(ctx context.Context) (func(), error) {
-	for {
-		unlock, err := lock()
-		if !errors.Is(err, errLocked) {
-			return unlock, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("waiting for a background refresh to finish: %w", ctx.Err())
-		case <-time.After(100 * time.Millisecond):
-		}
+	l, err := refreshLock()
+	if err != nil {
+		return nil, err
 	}
+	if _, err := l.TryLockContext(ctx, 100*time.Millisecond); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("waiting for a background refresh to finish: %w", ctx.Err())
+		}
+		return nil, err
+	}
+	return func() { _ = l.Close() }, nil
 }
 
-// lock takes the refresh lock: a file created exclusively, presumed abandoned
-// once older than lockTTL.
+// lock takes the refresh lock without waiting. It is an OS file lock, which
+// the kernel releases when its process exits, so a refresh that crashes
+// holding it doesn't keep it.
 func lock() (func(), error) {
+	l, err := refreshLock()
+	if err != nil {
+		return nil, err
+	}
+	ok, err := l.TryLock()
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errLocked
+	}
+	return func() { _ = l.Close() }, nil
+}
+
+// refreshLock is the lock refreshes take. Releasing it leaves the file in
+// place: removing it could let two processes lock different files at the same
+// path.
+func refreshLock() (*flock.Flock, error) {
 	dir, err := cacheDir()
 	if err != nil {
 		return nil, err
@@ -224,23 +239,7 @@ func lock() (func(), error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "flagsmith-on-flagsmith.lock")
-	for attempt := 0; attempt < 2; attempt++ {
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			f.Close()
-			return func() { os.Remove(path) }, nil
-		}
-		if !errors.Is(err, fs.ErrExist) {
-			return nil, err
-		}
-		fi, err := os.Stat(path)
-		if err != nil || time.Since(fi.ModTime()) < lockTTL {
-			return nil, errLocked
-		}
-		os.Remove(path) // abandoned
-	}
-	return nil, errLocked
+	return flock.New(filepath.Join(dir, "flagsmith-on-flagsmith.lock")), nil
 }
 
 func sortedKeys(m map[string]any) []string {

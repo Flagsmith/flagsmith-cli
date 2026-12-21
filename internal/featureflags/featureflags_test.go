@@ -411,20 +411,6 @@ func TestRefreshWaitsForABackgroundRefresh(t *testing.T) {
 	assert.ErrorIs(t, Refresh(ctx, &http.Client{}), context.DeadlineExceeded, "gives up with ctx")
 }
 
-func TestAbandonedLockIsTakenOver(t *testing.T) {
-	isolate(t)
-	unlock, err := lock()
-	require.NoError(t, err)
-	_ = unlock // abandoned: never released
-	dir, err := cacheDir()
-	require.NoError(t, err)
-	old := time.Now().Add(-2 * lockTTL)
-	require.NoError(t, os.Chtimes(filepath.Join(dir, "flagsmith-on-flagsmith.lock"), old, old))
-	unlock, err = lock()
-	require.NoError(t, err)
-	unlock()
-}
-
 func TestRefreshDisabled(t *testing.T) {
 	isolate(t)
 	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "0"})})
