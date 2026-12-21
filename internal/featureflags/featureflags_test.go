@@ -43,9 +43,23 @@ func isolate(t *testing.T) *atomic.Int32 {
 	return &spawns
 }
 
+// setenv sets env as the whole Flagsmith on Flagsmith environment.
+func setenv(t *testing.T, env map[string]string) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(strings.ToUpper(k), "FLAGSMITH_ON_FLAGSMITH_") || k == EnvDoNotTrack {
+			t.Setenv(k, "")
+		}
+	}
+	for k, v := range env {
+		t.Setenv(k, v)
+	}
+}
+
 func settings(t *testing.T, env map[string]string) Settings {
 	t.Helper()
-	s, err := LoadSettings(func(k string) string { return env[k] })
+	setenv(t, env)
+	s, err := LoadSettings()
 	require.NoError(t, err)
 	return s
 }
@@ -216,7 +230,8 @@ func TestLoadSettings(t *testing.T) {
 			tc.want(&want)
 
 			// When
-			got, err := LoadSettings(func(k string) string { return tc.env[k] })
+			setenv(t, tc.env)
+			got, err := LoadSettings()
 
 			// Then
 			if tc.wantErr != "" {
@@ -258,7 +273,8 @@ func TestBuildDefaults(t *testing.T) {
 		build(t, "", "", "", "")
 
 		// When
-		got, err := LoadSettings(func(string) string { return "" })
+		setenv(t, nil)
+		got, err := LoadSettings()
 
 		// Then
 		require.NoError(t, err)

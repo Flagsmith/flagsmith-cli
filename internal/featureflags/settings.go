@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
@@ -79,7 +80,7 @@ type Settings struct {
 // LoadSettings resolves Settings from the environment. A bad setting turns off
 // the half it configures, feature flags or telemetry, and is returned as an
 // error saying so; the other half is unaffected.
-func LoadSettings(getenv func(string) string) (Settings, error) {
+func LoadSettings() (Settings, error) {
 	s := Settings{
 		Enabled:                    true,
 		EnabledSource:              SourceDefault,
@@ -92,39 +93,39 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		EventsAPIURLSource:         SourceDefault,
 		EventsEnvironmentKeySource: SourceDefault,
 	}
-	if v := strings.TrimSpace(getenv(EnvSDKAPIURL)); v != "" {
+	if v := strings.TrimSpace(os.Getenv(EnvSDKAPIURL)); v != "" {
 		s.SDKAPIURL = normaliseURL(v)
 		s.SDKAPIURLSource = SourceEnv
 	}
-	if v := strings.TrimSpace(getenv(EnvEventsAPIURL)); v != "" {
+	if v := strings.TrimSpace(os.Getenv(EnvEventsAPIURL)); v != "" {
 		s.EventsAPIURL = normaliseURL(v)
 		s.EventsAPIURLSource = SourceEnv
 	}
 
-	flagsErr := readSwitch(getenv, EnvEnabled, &s.Enabled, &s.EnabledSource)
-	eventsErr := readSwitch(getenv, EnvEventsEnabled, &s.EventsEnabled, &s.EventsEnabledSource)
+	flagsErr := readSwitch(EnvEnabled, &s.Enabled, &s.EnabledSource)
+	eventsErr := readSwitch(EnvEventsEnabled, &s.EventsEnabled, &s.EventsEnabledSource)
 	// DO_NOT_TRACK turns off both, whatever else is set.
-	if doNotTrack(getenv(EnvDoNotTrack)) {
+	if doNotTrack(os.Getenv(EnvDoNotTrack)) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
 		s.EventsEnabled, s.EventsEnabledSource = false, SourceEnv
 	}
 
 	if flagsErr == nil && s.SDKAPIURL != "" {
-		flagsErr = validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, getenv, DefaultSDKAPIURL, "the built-in SDK API URL")
+		flagsErr = validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, DefaultSDKAPIURL, "the built-in SDK API URL")
 	}
 	if flagsErr == nil && s.SDKAPIURL != "" {
 		var err error
-		s.EnvironmentKey, s.EnvironmentKeySource, err = environmentKey(getenv, s.SDKAPIURL, DefaultSDKAPIURL, DefaultEnvironmentKey)
+		s.EnvironmentKey, s.EnvironmentKeySource, err = environmentKey(s.SDKAPIURL, DefaultSDKAPIURL, DefaultEnvironmentKey)
 		if s.Enabled {
 			flagsErr = err
 		}
 	}
 	if eventsErr == nil && s.EventsAPIURL != "" {
-		eventsErr = validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, getenv, DefaultEventsAPIURL, "the built-in events API URL")
+		eventsErr = validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, DefaultEventsAPIURL, "the built-in events API URL")
 	}
 	if eventsErr == nil && s.EventsAPIURL != "" {
 		var err error
-		s.EventsEnvironmentKey, s.EventsEnvironmentKeySource, err = environmentKey(getenv, s.EventsAPIURL, DefaultEventsAPIURL, DefaultEventsEnvironmentKey)
+		s.EventsEnvironmentKey, s.EventsEnvironmentKeySource, err = environmentKey(s.EventsAPIURL, DefaultEventsAPIURL, DefaultEventsEnvironmentKey)
 		if s.EventsEnabled {
 			eventsErr = err
 		}
@@ -150,8 +151,8 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 }
 
 // readSwitch reads a boolean setting into enabled, when it's set.
-func readSwitch(getenv func(string) string, name string, enabled *bool, source *string) error {
-	v := strings.TrimSpace(getenv(name))
+func readSwitch(name string, enabled *bool, source *string) error {
+	v := strings.TrimSpace(os.Getenv(name))
 	if v == "" {
 		return nil
 	}
@@ -169,8 +170,8 @@ func readSwitch(getenv func(string) string, name string, enabled *bool, source *
 // built-in key only for the default host. Its source names the variable it
 // came from, or would come from when it's missing; it is "default" only for
 // the built-in key.
-func environmentKey(getenv func(string) string, rawURL, defaultURL, defaultKey string) (key, source string, err error) {
-	if name, v := envscope.Credential(getenv, EnvEnvironmentKey, rawURL, defaultURL); v != "" {
+func environmentKey(rawURL, defaultURL, defaultKey string) (key, source string, err error) {
+	if name, v := envscope.Credential(EnvEnvironmentKey, rawURL, defaultURL); v != "" {
 		return v, SourceEnv + " " + name, nil
 	}
 	if envscope.Host(rawURL) == envscope.Host(defaultURL) {
@@ -185,12 +186,12 @@ func environmentKey(getenv func(string) string, rawURL, defaultURL, defaultKey s
 
 // validateURL checks a URL setting is http(s). The error quotes the value as
 // it was given, not as normalised.
-func validateURL(v, source, envName string, getenv func(string) string, builtInValue, builtIn string) error {
+func validateURL(v, source, envName string, builtInValue, builtIn string) error {
 	if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		if source == SourceDefault {
 			return fmt.Errorf("%s=%q is not an http(s) URL", builtIn, builtInValue)
 		}
-		return fmt.Errorf("%s=%q is not an http(s) URL", envName, strings.TrimSpace(getenv(envName)))
+		return fmt.Errorf("%s=%q is not an http(s) URL", envName, strings.TrimSpace(os.Getenv(envName)))
 	}
 	return nil
 }

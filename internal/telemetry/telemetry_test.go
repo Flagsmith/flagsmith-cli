@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -79,13 +80,15 @@ func (api *eventsAPI) received() (int, []map[string]any) {
 
 func settings(t *testing.T, eventsURL string) featureflags.Settings {
 	t.Helper()
-	s, err := featureflags.LoadSettings(func(k string) string {
-		return map[string]string{
-			featureflags.EnvEventsAPIURL:                             eventsURL,
-			featureflags.EnvEnvironmentKey:                           "test-key",
-			envscope.Name(featureflags.EnvEnvironmentKey, eventsURL): "events-key",
-		}[k]
-	})
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(strings.ToUpper(k), "FLAGSMITH_ON_FLAGSMITH_") || k == featureflags.EnvDoNotTrack {
+			t.Setenv(k, "")
+		}
+	}
+	t.Setenv(featureflags.EnvEventsAPIURL, eventsURL)
+	t.Setenv(featureflags.EnvEnvironmentKey, "test-key")
+	t.Setenv(envscope.Name(featureflags.EnvEnvironmentKey, eventsURL), "events-key")
+	s, err := featureflags.LoadSettings()
 	require.NoError(t, err)
 	return s
 }

@@ -43,7 +43,7 @@ func startFeatureFlags(cmd *cobra.Command) {
 	quiet := backgroundCommand(cmd)
 	refresh := cmd == selfFlagRefreshCmd || quiet
 
-	settings, err := featureflags.LoadSettings(os.Getenv)
+	settings, err := featureflags.LoadSettings()
 	// self config fails with the same error, so it needs no warning first.
 	if err != nil && !quiet && cmd != selfConfigCmd {
 		for line := range strings.SplitSeq(err.Error(), "\n") {
@@ -135,7 +135,7 @@ var selfConfigCmd = &cobra.Command{
 	Example: "  flagsmith self config",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		settings, err := featureflags.LoadSettings(os.Getenv)
+		settings, err := featureflags.LoadSettings()
 		if err != nil {
 			return err
 		}
