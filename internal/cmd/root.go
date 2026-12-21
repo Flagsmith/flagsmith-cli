@@ -187,6 +187,8 @@ var rootCmd = &cobra.Command{
 		}
 		initPrompts(cmd)
 		startFeatureFlags(cmd)
+		// After the flags it reads, before the first request it draws for.
+		startAnimation(cmd)
 		// Give the command a sane overall deadline so a stuck network call
 		// fails instead of hanging. Long-running commands (browser login) opt
 		// out; cancellation via the parent context still propagates. The parent
@@ -267,6 +269,9 @@ func Execute() {
 // the exit code, and the error.
 func execute() (*cobra.Command, int, error) {
 	prepare()
+	// Idempotent, and the last word on a hidden cursor: the explicit call below
+	// handles the paths that return, this one a panic.
+	defer releaseLine()
 	start, requests := time.Now(), httpx.Requests()
 	// State a previous in-process invocation may have left.
 	apiURL, featureFlagsStarted = "", false
@@ -293,6 +298,9 @@ func execute() (*cobra.Command, int, error) {
 	if err != nil {
 		code = reportError(cmd, err)
 	}
+	// A command that printed nothing left the last flag standing, and the
+	// cursor with it.
+	releaseLine()
 	recordCommand(cmd, err, code, start, requests, stdout, stderr)
 	sendTelemetryLater(cmd)
 	return cmd, code, err
