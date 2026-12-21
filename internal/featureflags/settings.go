@@ -160,7 +160,7 @@ func readSwitch(getenv func(string) string, name string, enabled *bool, source *
 // the built-in key.
 func environmentKey(getenv func(string) string, rawURL, defaultURL string) (key, source string, err error) {
 	if name, v := envscope.Credential(getenv, EnvEnvironmentKey, rawURL, defaultURL); v != "" {
-		return strings.TrimSpace(v), SourceEnv + " " + name, nil
+		return v, SourceEnv + " " + name, nil
 	}
 	if envscope.Host(rawURL) == envscope.Host(defaultURL) {
 		if key := strings.TrimSpace(DefaultEnvironmentKey); key != "" {

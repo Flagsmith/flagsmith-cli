@@ -142,6 +142,11 @@ func TestLoadSettings(t *testing.T) {
 			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_localhost_8080 for localhost:8080",
 		},
 		{
+			name: "a blank key is unset",
+			env:  map[string]string{EnvEnvironmentKey: "  "},
+			want: func(*Settings) {},
+		},
+		{
 			name: "flags off",
 			env:  map[string]string{EnvEnabled: "false"},
 			want: func(s *Settings) { s.Enabled, s.EnabledSource = false, "env" },

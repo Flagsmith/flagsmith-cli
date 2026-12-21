@@ -31,13 +31,14 @@ func Host(rawURL string) string {
 }
 
 // Credential resolves a credential variable for the instance at rawURL,
-// returning the exact variable it came from and its value.
+// returning the exact variable it came from and its value. A blank value is
+// unset.
 func Credential(getenv func(string) string, base, rawURL, defaultURL string) (name, value string) {
 	if k, v := lookupFold(getenv, Name(base, rawURL)); v != "" {
 		return k, v
 	}
 	if Host(rawURL) == Host(defaultURL) {
-		if v := getenv(base); v != "" {
+		if v := strings.TrimSpace(getenv(base)); v != "" {
 			return base, v
 		}
 	}
@@ -48,12 +49,12 @@ func Credential(getenv func(string) string, base, rawURL, defaultURL string) (na
 // actually set: host-scoped names embed a hostname, which is itself
 // case-insensitive.
 func lookupFold(getenv func(string) string, name string) (string, string) {
-	if v := getenv(name); v != "" {
+	if v := strings.TrimSpace(getenv(name)); v != "" {
 		return name, v
 	}
 	for _, kv := range os.Environ() {
 		k, v, ok := strings.Cut(kv, "=")
-		if ok && v != "" && strings.EqualFold(k, name) {
+		if v = strings.TrimSpace(v); ok && v != "" && strings.EqualFold(k, name) {
 			return k, v
 		}
 	}
