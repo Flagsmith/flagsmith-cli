@@ -233,9 +233,7 @@ func lock() (func(), error) {
 	return func() { _ = l.Close() }, nil
 }
 
-// refreshLock is the lock refreshes take. Releasing it leaves the file in
-// place: removing it could let two processes lock different files at the same
-// path.
+// refreshLock is the OS file lock refreshes take; releasing it must leave the file in place.
 func refreshLock() (*flock.Flock, error) {
 	dir, err := cacheDir()
 	if err != nil {
