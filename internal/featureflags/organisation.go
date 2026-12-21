@@ -22,8 +22,8 @@ func organisationPath() (string, error) {
 // with, so the next evaluation sends it as the organisation.id trait. Callers
 // must only note organisations on Flagsmith's own SaaS: elsewhere, the ID means
 // nothing to the CLI's flags, or names someone else's organisation. Nothing is
-// noted unless the CLI's flags come from Flagsmith's SaaS too, the only place
-// the trait is sent.
+// noted unless the CLI's flags come from the build's default SDK API, the only
+// place the trait is sent, which a release build points at Flagsmith's SaaS.
 func NoteOrganisation(id int) {
 	s := current().settings
 	if id <= 0 || (!s.Enabled && !s.EventsEnabled) || !onDefaultSDKAPI(s) || readOrganisation() == id {
