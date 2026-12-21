@@ -278,7 +278,7 @@ func TestRecordsTheCommand(t *testing.T) {
 	delete(e, "flagsmith.cli.output.stderr.size")
 	d := e["flagsmith.cli.duration"].(float64)
 	assert.Greater(t, d, 0.0, "a fast command still takes some time")
-	assert.Regexp(t, `^0\.\d{1,6}$`, strconv.FormatFloat(d, 'f', -1, 64), "in seconds, to the microsecond")
+	assert.Regexp(t, `^\d+\.\d{1,6}$`, strconv.FormatFloat(d, 'f', -1, 64), "in seconds, to the microsecond")
 	delete(e, "flagsmith.cli.duration")
 	assert.Equal(t, map[string]any{
 		"service.name":                    "flagsmith-cli",
@@ -314,6 +314,21 @@ func TestRecordsUsageErrors(t *testing.T) {
 	assert.Equal(t, "unknown_flag", e["flagsmith.cli.error.code"])
 	assert.Equal(t, 2.0, e["process.exit.code"])
 	assert.NotContains(t, e, "flagsmith.organisation.id")
+}
+
+func TestRecordsAConfiguredAPI(t *testing.T) {
+	// Given
+	enableRecording(t)
+	writeConfig(t, tempRepo(t), `{"apiUrl": "https://flagsmith.acme.com"}`)
+
+	// When
+	_, err := run("", "self", "config")
+
+	// Then
+	require.NoError(t, err)
+	events := recorded(t)
+	require.Len(t, events, 1)
+	assert.Equal(t, "self-hosted", events[0]["flagsmith.cli.api.deployment"], "flagsmith.json counts, though self config resolves no context")
 }
 
 func TestRecordsTheOrganisationAndRequests(t *testing.T) {

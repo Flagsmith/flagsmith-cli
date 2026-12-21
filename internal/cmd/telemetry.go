@@ -104,10 +104,8 @@ func apiDeployment(cmd *cobra.Command) string {
 	u := apiURL
 	if u == "" {
 		u = defaultAPIURL
-		if f := cmd.Flags().Lookup("api-url"); f != nil && f.Changed {
-			u = apiURLFlag
-		} else if v := os.Getenv("FLAGSMITH_API_URL"); v != "" {
-			u = v
+		if pc, err := resolveContext(cmd); err == nil {
+			u = pc.apiURL()
 		}
 	}
 	if strings.TrimRight(u, "/") == saasAPIURL {
