@@ -298,9 +298,10 @@ func TestSendInBackgroundLingersForMoreEvents(t *testing.T) {
 	record(t, event("first", time.Now()))
 
 	// When
+	s := settings(t, api.URL)
 	done := make(chan error)
 	go func() {
-		done <- SendInBackground(context.Background(), settings(t, api.URL), httpClient(), 500*time.Millisecond)
+		done <- SendInBackground(context.Background(), s, httpClient(), 500*time.Millisecond)
 	}()
 
 	// Then
