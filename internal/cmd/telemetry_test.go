@@ -184,6 +184,25 @@ func TestSelfTelemetrySendBackground(t *testing.T) {
 	assert.Equal(t, 0, queueLength(t), "rejected events are dropped")
 }
 
+func TestSelfTelemetrySendBackgroundInCI(t *testing.T) {
+	// Given
+	api, _ := enableTelemetry(t, 202)
+	prev := telemetry.Linger
+	telemetry.Linger = time.Minute
+	t.Cleanup(func() { telemetry.Linger = prev })
+	t.Setenv("CI", "true")
+	queueEvent(t, "flag list", time.Now())
+	start := time.Now()
+
+	// When
+	_, err := run("", "self", "telemetry", "send", "--background")
+
+	// Then
+	require.NoError(t, err)
+	assert.Len(t, api.received(), 1)
+	assert.Less(t, time.Since(start), 10*time.Second, "sent, then exited without lingering")
+}
+
 func TestSelfFlagRefreshBackgroundSendsTelemetry(t *testing.T) {
 	// Given
 	api, _ := enableTelemetry(t, 202)
