@@ -108,15 +108,15 @@ func Identifier(installationID string) string {
 // the last Flagsmith organisation it worked with. They are persisted on the
 // identity, so segments can target them.
 //
-// Organisations are noted on Flagsmith's SaaS only, so their ID is only sent
-// to Flagsmith's SaaS: another instance has no use for it.
+// The organisation's ID is only sent to the build's default SDK API, which a
+// release build points at Flagsmith's SaaS: another instance has no use for it.
 func traits(s Settings) map[string]any {
 	t := map[string]any{
 		"cli.version":   version.Version,
 		"cli.os.type":   OSType(runtime.GOOS),
 		"cli.host.arch": HostArch(runtime.GOARCH),
 	}
-	if id := readOrganisation(); id != 0 && s.SDKAPIURL == saasSDKAPIURL {
+	if id := readOrganisation(); id != 0 && onDefaultSDKAPI(s) {
 		t["organisation.id"] = id
 	}
 	return t

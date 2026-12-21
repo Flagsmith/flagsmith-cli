@@ -118,7 +118,9 @@ We roll out some of the CLI’s features with Flagsmith. Flags are read from a l
 
 - `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — never fetch flags: defaults and overrides only. `DO_NOT_TRACK=1` turns off both flags and telemetry, whatever else is set.
 - `FLAGSMITH_ON_FLAGSMITH_OVERRIDES='name,-name,name=value'` or `--self-flag name=value` — override any flag locally.
-- `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL` and `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>` — evaluate the CLI's flags on a Flagsmith instance and environment of your own. As with the static credentials above, the key is scoped to the instance's host; the unscoped `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` is only sent to Flagsmith's own APIs.
+- `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL` and `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>` — evaluate the CLI's flags on a Flagsmith instance and environment of your own. As with the static credentials above, the key is scoped to the instance's host and port; the unscoped `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` is only sent to Flagsmith's own APIs.
+
+Only released builds fetch flags and send telemetry by default; a build from source, such as `go install`, does neither unless these variables configure it.
 
 See `flagsmith self --help`.
 

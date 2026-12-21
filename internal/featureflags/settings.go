@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
@@ -20,31 +21,34 @@ const (
 	EnvDoNotTrack     = "DO_NOT_TRACK"
 )
 
-// Defaults for where the CLI's flags come from. They're vars so a build can
-// point its flags elsewhere — a staging build, a fork — without anyone setting
-// environment variables:
+// Defaults for where the CLI's flags come from and its telemetry goes. The
+// release build sets them (.goreleaser.yaml); any other build has none, so it
+// fetches no flags and sends no telemetry unless the environment configures
+// them. A build sets them with:
 //
-//	go build -ldflags "-X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultSDKAPIURL=https://flagsmith.acme.com/api/v1/ -X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultEnvironmentKey=..."
-//
-// FLAGSMITH_ON_FLAGSMITH_SDK_API_URL, FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY
-// and FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL still override them, and they're
-// validated like those.
+//	go build -ldflags "-X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultSDKAPIURL=... -X ..."
 var (
 	// DefaultSDKAPIURL is the SDK API the CLI's flags are evaluated against.
-	DefaultSDKAPIURL = "https://edge.api.flagsmith.com/api/v1/"
+	DefaultSDKAPIURL = ""
 
-	// DefaultEnvironmentKey is the client-side key of the environment the CLI's
-	// flags live in. Client-side keys are public by design.
-	DefaultEnvironmentKey = "4vfqhypYjcPoGGu8ByrBaj"
+	// DefaultEnvironmentKey is the key flags are fetched from DefaultSDKAPIURL
+	// with.
+	DefaultEnvironmentKey = ""
 
 	// DefaultEventsAPIURL is the events API the CLI's usage telemetry is sent
-	// to, with the same environment key.
-	DefaultEventsAPIURL = "https://events.api.flagsmith.com/"
+	// to.
+	DefaultEventsAPIURL = ""
+
+	// DefaultEventsEnvironmentKey is the key telemetry is sent to
+	// DefaultEventsAPIURL with.
+	DefaultEventsEnvironmentKey = ""
 )
 
-// saasSDKAPIURL is Flagsmith's own SDK API — the one place the organisation
-// trait means anything. A var so tests can stand in for it.
-var saasSDKAPIURL = "https://edge.api.flagsmith.com/api/v1/"
+// onDefaultSDKAPI reports whether s fetches flags from the build's default SDK
+// API: Flagsmith's own, the one place the organisation trait means anything.
+func onDefaultSDKAPI(s Settings) bool {
+	return DefaultSDKAPIURL != "" && s.SDKAPIURL == normaliseURL(DefaultSDKAPIURL)
+}
 
 // Value sources, as `flagsmith config` names them.
 const (
@@ -76,55 +80,65 @@ type Settings struct {
 // LoadSettings resolves Settings from the environment. A bad setting turns off
 // the half it configures, feature flags or telemetry, and is returned as an
 // error saying so; the other half is unaffected.
-func LoadSettings(getenv func(string) string) (Settings, error) {
+func LoadSettings() (Settings, error) {
 	s := Settings{
-		Enabled:             true,
-		EnabledSource:       SourceDefault,
-		SDKAPIURL:           normaliseURL(DefaultSDKAPIURL),
-		SDKAPIURLSource:     SourceDefault,
-		EventsEnabled:       true,
-		EventsEnabledSource: SourceDefault,
-		EventsAPIURL:        normaliseURL(DefaultEventsAPIURL),
-		EventsAPIURLSource:  SourceDefault,
+		Enabled:                    true,
+		EnabledSource:              SourceDefault,
+		SDKAPIURL:                  builtInURL(DefaultSDKAPIURL),
+		SDKAPIURLSource:            SourceDefault,
+		EnvironmentKeySource:       SourceDefault,
+		EventsEnabled:              true,
+		EventsEnabledSource:        SourceDefault,
+		EventsAPIURL:               builtInURL(DefaultEventsAPIURL),
+		EventsAPIURLSource:         SourceDefault,
+		EventsEnvironmentKeySource: SourceDefault,
 	}
-	if v := strings.TrimSpace(getenv(EnvSDKAPIURL)); v != "" {
+	if v := strings.TrimSpace(os.Getenv(EnvSDKAPIURL)); v != "" {
 		s.SDKAPIURL = normaliseURL(v)
 		s.SDKAPIURLSource = SourceEnv
 	}
-	if v := strings.TrimSpace(getenv(EnvEventsAPIURL)); v != "" {
+	if v := strings.TrimSpace(os.Getenv(EnvEventsAPIURL)); v != "" {
 		s.EventsAPIURL = normaliseURL(v)
 		s.EventsAPIURLSource = SourceEnv
 	}
 
-	flagsErr := readSwitch(getenv, EnvEnabled, &s.Enabled, &s.EnabledSource)
-	eventsErr := readSwitch(getenv, EnvEventsEnabled, &s.EventsEnabled, &s.EventsEnabledSource)
+	flagsErr := readSwitch(EnvEnabled, &s.Enabled, &s.EnabledSource)
+	eventsErr := readSwitch(EnvEventsEnabled, &s.EventsEnabled, &s.EventsEnabledSource)
 	// DO_NOT_TRACK turns off both, whatever else is set.
-	if doNotTrack(getenv(EnvDoNotTrack)) {
+	if doNotTrack(os.Getenv(EnvDoNotTrack)) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
 		s.EventsEnabled, s.EventsEnabledSource = false, SourceEnv
 	}
 
-	if flagsErr == nil {
-		flagsErr = validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, getenv, DefaultSDKAPIURL, "the built-in SDK API URL")
+	if flagsErr == nil && s.SDKAPIURL != "" {
+		flagsErr = validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, DefaultSDKAPIURL, "the built-in SDK API URL")
 	}
-	if flagsErr == nil {
+	if flagsErr == nil && s.SDKAPIURL != "" {
 		var err error
-		s.EnvironmentKey, s.EnvironmentKeySource, err = environmentKey(getenv, s.SDKAPIURL, DefaultSDKAPIURL)
+		s.EnvironmentKey, s.EnvironmentKeySource, err = environmentKey(s.SDKAPIURL, DefaultSDKAPIURL, DefaultEnvironmentKey)
 		if s.Enabled {
 			flagsErr = err
 		}
 	}
-	if eventsErr == nil {
-		eventsErr = validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, getenv, DefaultEventsAPIURL, "the built-in events API URL")
+	if eventsErr == nil && s.EventsAPIURL != "" {
+		eventsErr = validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, DefaultEventsAPIURL, "the built-in events API URL")
 	}
-	if eventsErr == nil {
+	if eventsErr == nil && s.EventsAPIURL != "" {
 		var err error
-		s.EventsEnvironmentKey, s.EventsEnvironmentKeySource, err = environmentKey(getenv, s.EventsAPIURL, DefaultEventsAPIURL)
+		s.EventsEnvironmentKey, s.EventsEnvironmentKeySource, err = environmentKey(s.EventsAPIURL, DefaultEventsAPIURL, DefaultEventsEnvironmentKey)
 		if s.EventsEnabled {
 			eventsErr = err
 		}
 	}
 
+	// No URL or key from the build or the environment: nothing to send to or
+	// with, which isn't a mistake.
+	if s.Enabled && flagsErr == nil && (s.SDKAPIURL == "" || s.EnvironmentKey == "") {
+		s.Enabled, s.EnabledSource = false, SourceDefault
+	}
+	if s.EventsEnabled && eventsErr == nil && (s.EventsAPIURL == "" || s.EventsEnvironmentKey == "") {
+		s.EventsEnabled, s.EventsEnabledSource = false, SourceDefault
+	}
 	if flagsErr != nil {
 		s.Enabled = false
 		flagsErr = fmt.Errorf("%w; the CLI's own feature flags are disabled", flagsErr)
@@ -137,8 +151,8 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 }
 
 // readSwitch reads a boolean setting into enabled, when it's set.
-func readSwitch(getenv func(string) string, name string, enabled *bool, source *string) error {
-	v := strings.TrimSpace(getenv(name))
+func readSwitch(name string, enabled *bool, source *string) error {
+	v := strings.TrimSpace(os.Getenv(name))
 	if v == "" {
 		return nil
 	}
@@ -153,30 +167,41 @@ func readSwitch(getenv func(string) string, name string, enabled *bool, source *
 // environmentKey is the key for the API at rawURL, scoped to its host the way
 // the CLI's credentials are: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>
 // wherever it's set, and FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY or the
-// built-in key only for the default host.
-func environmentKey(getenv func(string) string, rawURL, defaultURL string) (key, source string, err error) {
-	if _, v := envscope.Credential(getenv, EnvEnvironmentKey, rawURL, defaultURL); v != "" {
-		return strings.TrimSpace(v), SourceEnv, nil
+// built-in key only for the default host. Its source names the variable it
+// came from, or would come from when it's missing; it is "default" only for
+// the built-in key.
+func environmentKey(rawURL, defaultURL, defaultKey string) (key, source string, err error) {
+	if name, v := envscope.Credential(EnvEnvironmentKey, rawURL, defaultURL); v != "" {
+		return v, SourceEnv + " " + name, nil
 	}
 	if envscope.Host(rawURL) == envscope.Host(defaultURL) {
-		if key := strings.TrimSpace(DefaultEnvironmentKey); key != "" {
+		if key := strings.TrimSpace(defaultKey); key != "" {
 			return key, SourceDefault, nil
 		}
-		return "", "", fmt.Errorf("set %s: the built-in environment key is empty", EnvEnvironmentKey)
+		return "", SourceEnv + " " + EnvEnvironmentKey, nil
 	}
-	return "", "", fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", envscope.Name(EnvEnvironmentKey, rawURL), envscope.Host(rawURL), EnvEnvironmentKey)
+	name := envscope.Name(EnvEnvironmentKey, rawURL)
+	return "", SourceEnv + " " + name, fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", name, envscope.Host(rawURL), EnvEnvironmentKey)
 }
 
 // validateURL checks a URL setting is http(s). The error quotes the value as
 // it was given, not as normalised.
-func validateURL(v, source, envName string, getenv func(string) string, builtInValue, builtIn string) error {
+func validateURL(v, source, envName string, builtInValue, builtIn string) error {
 	if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		if source == SourceDefault {
 			return fmt.Errorf("%s=%q is not an http(s) URL", builtIn, builtInValue)
 		}
-		return fmt.Errorf("%s=%q is not an http(s) URL", envName, strings.TrimSpace(getenv(envName)))
+		return fmt.Errorf("%s=%q is not an http(s) URL", envName, strings.TrimSpace(os.Getenv(envName)))
 	}
 	return nil
+}
+
+// builtInURL is a build's default URL, normalised; "" when the build has none.
+func builtInURL(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return ""
+	}
+	return normaliseURL(v)
 }
 
 // normaliseURL gives an API URL the trailing slash the SDK expects.

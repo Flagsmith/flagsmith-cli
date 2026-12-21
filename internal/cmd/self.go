@@ -48,7 +48,7 @@ func startFeatureFlags(cmd *cobra.Command) {
 	quiet := backgroundCommand(cmd)
 	refresh := cmd == selfFlagRefreshCmd || quiet
 
-	settings, err := featureflags.LoadSettings(os.Getenv)
+	settings, err := featureflags.LoadSettings()
 	// self config fails with the same error, so it needs no warning first.
 	if err != nil && !quiet && cmd != selfConfigCmd {
 		for line := range strings.SplitSeq(err.Error(), "\n") {
@@ -110,11 +110,19 @@ func enabledState(on bool) string {
 	return "disabled"
 }
 
+// optional is v from source, or nothing when it's empty.
+func optional(v, source string) resolved {
+	if v == "" {
+		return resolved{Value: nil, Source: source}
+	}
+	return resolved{Value: v, Source: source}
+}
+
 // keyValue is an environment key as self config shows it: cut down to its first
 // characters, after any ser. prefix.
 func keyValue(key, source string) resolved {
 	if key == "" {
-		return resolved{Value: nil, Source: source}
+		return optional(key, source)
 	}
 	shown := 4
 	if strings.HasPrefix(key, "ser.") {
@@ -132,12 +140,12 @@ var selfConfigCmd = &cobra.Command{
 	Example: "  flagsmith self config",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		settings, err := featureflags.LoadSettings(os.Getenv)
+		settings, err := featureflags.LoadSettings()
 		if err != nil {
 			return err
 		}
 		installation := resolved{Value: nil, Source: featureflags.SourceDefault}
-		installationSource := "-"
+		installationSource := featureflags.SourceDefault
 		if id := featureflags.InstallationID(); id != "" {
 			installation.Value = id
 			if path, err := featureflags.InstallationIDPath(); err == nil {
@@ -146,6 +154,8 @@ var selfConfigCmd = &cobra.Command{
 		}
 		key := keyValue(settings.EnvironmentKey, settings.EnvironmentKeySource)
 		eventsKey := keyValue(settings.EventsEnvironmentKey, settings.EventsEnvironmentKeySource)
+		sdkURL := optional(settings.SDKAPIURL, settings.SDKAPIURLSource)
+		eventsURL := optional(settings.EventsAPIURL, settings.EventsAPIURLSource)
 		data := struct {
 			InstallationID       resolved `json:"installationId"`
 			SDKAPIURL            resolved `json:"sdkApiUrl"`
@@ -156,8 +166,8 @@ var selfConfigCmd = &cobra.Command{
 			TelemetryEnabled     resolved `json:"telemetryEnabled"`
 		}{
 			installation,
-			resolved{Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
-			resolved{Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
+			sdkURL,
+			eventsURL,
 			key,
 			eventsKey,
 			resolved{Value: settings.Enabled, Source: settings.EnabledSource},
@@ -166,8 +176,8 @@ var selfConfigCmd = &cobra.Command{
 		return output.Render(cmd.OutOrStdout(), data, outputOpts(), func(w io.Writer) error {
 			fields := []output.Field{
 				{Label: "Installation ID", Value: formatValue(installation), Source: installationSource},
-				{Label: "SDK API", Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
-				{Label: "Events API", Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
+				{Label: "SDK API", Value: formatValue(sdkURL), Source: sdkURL.Source},
+				{Label: "Events API", Value: formatValue(eventsURL), Source: eventsURL.Source},
 				{Label: "Environment key", Value: formatValue(key), Source: key.Source},
 				{Label: "Events environment key", Value: formatValue(eventsKey), Source: eventsKey.Source},
 				{Label: "Feature flags", Value: enabledState(settings.Enabled), Source: settings.EnabledSource},

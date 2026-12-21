@@ -24,7 +24,7 @@ var telemetrySendBackground bool
 // telemetrySettings are the settings telemetry runs on: an invalid one has
 // turned it off.
 func telemetrySettings() featureflags.Settings {
-	s, _ := featureflags.LoadSettings(os.Getenv)
+	s, _ := featureflags.LoadSettings()
 	return s
 }
 

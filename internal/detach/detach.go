@@ -9,8 +9,7 @@ import (
 )
 
 // Start runs this executable with args, detached: in a process group of its
-// own, with no terminal, and not waited for. Its stdin, stdout and stderr are
-// the null device.
+// own, and not waited for. Its stdin, stdout and stderr are the null device.
 func Start(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {

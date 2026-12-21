@@ -37,7 +37,7 @@ func urlHost(rawURL string) string { return envscope.Host(rawURL) }
 // envCredential resolves a credential variable for the instance at rawURL; see
 // envscope.Credential.
 func envCredential(base, rawURL, defaultURL string) (name, value string) {
-	return envscope.Credential(os.Getenv, base, rawURL, defaultURL)
+	return envscope.Credential(base, rawURL, defaultURL)
 }
 
 // envVarFor names the variable a user should set to reach an instance — the

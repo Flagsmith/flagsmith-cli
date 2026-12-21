@@ -9,6 +9,10 @@ builds:
     ldflags:
       - >-
         -s -w -X github.com/Flagsmith/flagsmith-cli/v2/internal/version.Version={{ if .IsSnapshot }}v{{ .Version }}{{ else }}{{ .Tag }}{{ end }}
+        -X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultSDKAPIURL={{ .Env.FLAGSMITH_ON_FLAGSMITH_SDK_API_URL }}
+        -X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultEnvironmentKey={{ .Env.FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY }}
+        -X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultEventsAPIURL={{ .Env.FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL }}
+        -X github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags.DefaultEventsEnvironmentKey={{ .Env.FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY }}
     mod_timestamp: "{{ .CommitTimestamp }}"
     goos:
       - linux

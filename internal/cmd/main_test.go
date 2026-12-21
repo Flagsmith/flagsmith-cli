@@ -12,8 +12,12 @@ import (
 // off the developer's machine: disabled unless a test enables them, never
 // spawning a background refresh or sender — which would re-run the test
 // binary — and independent of whatever the developer's environment says about
-// them.
+// them. It builds like a release, with defaults that resolve nowhere.
 func TestMain(m *testing.M) {
+	featureflags.DefaultSDKAPIURL = "https://sdk.invalid/api/v1/"
+	featureflags.DefaultEventsAPIURL = "https://events.invalid/"
+	featureflags.DefaultEnvironmentKey = "release-key"
+	featureflags.DefaultEventsEnvironmentKey = "release-key"
 	for _, name := range []string{
 		featureflags.EnvDoNotTrack,
 		featureflags.EnvOverrides,
