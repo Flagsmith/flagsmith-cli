@@ -19,7 +19,7 @@ and use its events API for anonymised telemetry.
 
 The CLI sends an anonymous installation ID (not a machine ID!)
 along with general information on the CLI version, platform,
-and command invoked.
+command invoked, and the Flagsmith organisation in use.
 
 Opt out with DO_NOT_TRACK=1, or FLAGSMITH_ON_FLAGSMITH_ENABLED=false.
 Check details with these commands:
