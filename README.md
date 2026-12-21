@@ -126,7 +126,7 @@ See `flagsmith self --help`.
 
 For every command, the CLI records one `flagsmith.cli.command.executed` event: the command and the names of the flags used (never their values or arguments), the output format, the bytes written to stdout and stderr, how long it took, how many API requests it made, whether the Admin API is Flagsmith's SaaS, how it ended (the exit code, and the error's code when it has one), whether it ran in CI, in a terminal, or under an AI agent, and the Flagsmith organisation worked with on the SaaS. It is sent with the anonymous installation ID, the CLI version, OS and architecture. The CLI's own background processes and shell completion record nothing.
 
-Events are queued on disk and sent to Flagsmith's events API by a background process. Events that fail to send are retried later; the queue keeps at most 1000 events, for at most 10 days.
+Events are queued on disk and sent to Flagsmith's events API in the background. Events that fail to send because of a network or server error are retried later; the queue keeps at most 1000 events, for at most 10 days.
 
 - `flagsmith self telemetry inspect` prints the queued events.
 - `flagsmith self telemetry send` sends them now.

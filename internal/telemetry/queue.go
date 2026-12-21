@@ -153,11 +153,8 @@ func scan(now time.Time) (events []Queued, discard []string, err error) {
 	for _, name := range names {
 		path := filepath.Join(dir, name)
 		raw, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // sent and deleted meanwhile
-		}
 		if err != nil {
-			return nil, nil, err
+			continue
 		}
 		e, ok := decode(raw)
 		if !ok || now.Sub(e.Time()) > MaxAge {

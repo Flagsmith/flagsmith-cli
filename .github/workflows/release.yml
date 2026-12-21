@@ -73,13 +73,12 @@ jobs:
           node-version: 24 # npm >= 11.5.1 required for OIDC trusted publishing
       - name: Publish npm packages
         continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
-        uses: evg4b/goreleaser-npm-publisher-action@16087d5aafd974ba267f861cc3723f52ea14d6e4 # v1.6.0
+        uses: evg4b/goreleaser-npm-publisher-action@21ca24dd3839f3e5c28a6669b744e782afe30f3c # v1.7.0
         with:
           name: cli
           bin: flagsmith
           prefix: "@flagsmith"
           license: MIT
-          repository: ${{ github.repository }}
           description: The Flagsmith command-line interface
           keywords: |-
             flagsmith

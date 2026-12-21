@@ -50,8 +50,9 @@ func startFeatureFlags(cmd *cobra.Command) {
 
 	settings, err := featureflags.LoadSettings(os.Getenv)
 	if err != nil {
-		if !quiet {
-			fmt.Fprintf(errOut, "Warning: %v; the CLI's own feature flags are disabled\n", err)
+		// self config fails with the same error, so it needs no warning first.
+		if !quiet && cmd != selfConfigCmd {
+			fmt.Fprintf(errOut, "Warning: %v; the CLI's own feature flags and telemetry are disabled\n", err)
 		}
 		settings.Enabled = false
 	}
@@ -88,7 +89,7 @@ Configuration:
 
     FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags or send telemetry
     FLAGSMITH_ON_FLAGSMITH_SDK_API_URL      the SDK API to fetch flags from
-    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the client-side key to fetch flags and send telemetry with
+    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the environment key to fetch flags and send telemetry with
     FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL   the events API to send telemetry to
     DO_NOT_TRACK                            1 to never fetch flags or send telemetry`
 
@@ -181,8 +182,7 @@ sends any queued telemetry too.`,
 		hc := httpx.New(userAgent())
 		if selfFlagBackground {
 			_ = featureflags.RefreshInBackground(cmd.Context(), hc)
-			// Send queued telemetry too, without lingering: whatever this
-			// process can do in the background, it does in one go.
+			// Send queued telemetry too, without lingering.
 			_ = telemetry.SendInBackground(cmd.Context(), telemetrySettings(), httpx.New(userAgent()), 0)
 			return nil
 		}

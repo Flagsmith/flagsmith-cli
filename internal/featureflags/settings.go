@@ -102,39 +102,31 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
 	}
 
-	if err := validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, "the built-in SDK API URL"); err != nil {
+	if err := validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, getenv, DefaultSDKAPIURL, "the built-in SDK API URL"); err != nil {
 		return s, err
 	}
-	if err := validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, "the built-in events API URL"); err != nil {
+	if err := validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, getenv, DefaultEventsAPIURL, "the built-in events API URL"); err != nil {
 		return s, err
 	}
-	switch {
-	case s.SDKAPIURL == "/" || s.EnvironmentKey == "":
+	if s.SDKAPIURL == "/" || s.EnvironmentKey == "" {
 		// Only a build can leave these empty; there is nothing to fetch from.
 		s.Enabled, s.EnabledSource = false, SourceDefault
-	case strings.HasPrefix(s.EnvironmentKey, "ser."):
-		name := EnvEnvironmentKey
-		if s.EnvironmentKeySource == SourceDefault {
-			name = "the built-in environment key"
-		}
-		return s, fmt.Errorf("%s holds a server-side key, which is a secret: use the environment's client-side key", name)
 	}
 	return s, nil
 }
 
 // validateURL checks a URL setting is http(s). An empty one, which only a
 // build can leave, normalises to "/": there is nowhere to send to, which isn't
-// an error.
-func validateURL(v, source, envName, builtIn string) error {
+// an error. The error quotes the value as it was given, not as normalised.
+func validateURL(v, source, envName string, getenv func(string) string, builtInValue, builtIn string) error {
 	if v == "/" {
 		return nil
 	}
 	if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		name := envName
 		if source == SourceDefault {
-			name = builtIn
+			return fmt.Errorf("%s=%q is not an http(s) URL", builtIn, builtInValue)
 		}
-		return fmt.Errorf("%s=%q is not an http(s) URL", name, v)
+		return fmt.Errorf("%s=%q is not an http(s) URL", envName, strings.TrimSpace(getenv(envName)))
 	}
 	return nil
 }

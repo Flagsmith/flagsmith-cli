@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -274,6 +275,50 @@ func TestSendInBackgroundLingersForMoreEvents(t *testing.T) {
 	assert.Equal(t, 2, requests)
 	require.Len(t, events, 2, "the lingering sender sent the event that followed")
 	assert.False(t, senderAlive(), "and released the lock")
+}
+
+func TestUnreadableEventsAreSkipped(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("permissions don't stop this user reading the file")
+	}
+	// Given
+	isolate(t)
+	api := newEventsAPI(t, `{}`, http.StatusAccepted)
+	record(t, event("unreadable", time.Now().Add(-time.Second)), event("readable", time.Now()))
+	events, err := List()
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.NoError(t, os.Chmod(events[0].path, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(events[0].path, 0o600) })
+
+	// When
+	listed, listErr := List()
+	_, sendErr := Send(context.Background(), settings(t, api.URL), httpClient())
+
+	// Then
+	require.NoError(t, listErr)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "readable", listed[0].Metadata["flagsmith.cli.command"])
+	require.NoError(t, sendErr)
+	_, sent := api.received()
+	require.Len(t, sent, 1, "the rest of the queue still sends")
+	assert.FileExists(t, events[0].path, "an unreadable event is left, not deleted")
+}
+
+func TestNoSpawnWhenTheLockCantBeChecked(t *testing.T) {
+	// Given
+	spawns := isolate(t)
+	record(t, event("queued", time.Now()))
+	dir, err := stateDir()
+	require.NoError(t, err)
+	// A directory where the lock file should be: it can't be opened.
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "telemetry.lock"), 0o700))
+
+	// When
+	MaybeSpawn(settings(t, "http://127.0.0.1:9/"))
+
+	// Then
+	assert.Zero(t, spawns.Load(), "a sender started now would fail the same way")
 }
 
 func TestSendInBackgroundHonoursBackoffAndLock(t *testing.T) {

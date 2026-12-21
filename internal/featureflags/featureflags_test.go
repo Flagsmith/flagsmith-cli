@@ -124,7 +124,7 @@ func TestLoadSettings(t *testing.T) {
 		{
 			name:    "not a URL",
 			env:     map[string]string{EnvSDKAPIURL: "edge.api.flagsmith.com"},
-			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com/" is not an http(s) URL`,
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com" is not an http(s) URL`,
 		},
 		{
 			name: "events API",
@@ -134,12 +134,7 @@ func TestLoadSettings(t *testing.T) {
 		{
 			name:    "events API not a URL",
 			env:     map[string]string{EnvEventsAPIURL: "events.api.flagsmith.com"},
-			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.api.flagsmith.com/" is not an http(s) URL`,
-		},
-		{
-			name:    "server-side key",
-			env:     map[string]string{EnvEnvironmentKey: "ser.secret"},
-			wantErr: "server-side key",
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.api.flagsmith.com" is not an http(s) URL`,
 		},
 	}
 	for _, tc := range cases {
@@ -168,10 +163,6 @@ func TestBuildDefaults(t *testing.T) {
 	DefaultEnvironmentKey = ""
 	assert.Equal(t, Settings{false, "default", "https://flagsmith.acme.com/api/v1/", "default", "", "default", DefaultEventsAPIURL, "default"},
 		settings(t, nil), "a build without a key has nothing to fetch from")
-
-	DefaultEnvironmentKey = "ser.secret"
-	_, err := LoadSettings(func(string) string { return "" })
-	require.ErrorContains(t, err, "the built-in environment key holds a server-side key")
 }
 
 func TestParseOverrides(t *testing.T) {

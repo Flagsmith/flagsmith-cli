@@ -2,24 +2,15 @@
 
 package detach
 
-import (
-	"os/exec"
-	"syscall"
-)
+import "syscall"
 
-// detachedProcess is DETACHED_PROCESS: the child gets no console of its own.
-const detachedProcess = 0x00000008
+// createNoWindow is CREATE_NO_WINDOW: the child gets a console nobody sees,
+// which any console program it runs inherits instead of flashing up a window
+// of its own, as it would under DETACHED_PROCESS.
+const createNoWindow = 0x08000000
 
-// start runs exe detached from the console, in a process group of its own, so
-// it outlives this process and Ctrl+C doesn't reach it.
-func start(exe string, args []string) error {
-	cmd := exec.Command(exe, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: detachedProcess | syscall.CREATE_NEW_PROCESS_GROUP,
-		HideWindow:    true,
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
+// sysProcAttr puts the child in a process group of its own, so Ctrl+C in the
+// invocation's console doesn't reach it, with no visible console.
+func sysProcAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | createNoWindow}
 }
