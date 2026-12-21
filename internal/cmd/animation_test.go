@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"testing"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
+	"github.com/spf13/cobra"
 )
 
 // fakeStderrTTY makes the animation think it has a terminal to draw on.
@@ -91,14 +93,36 @@ func TestAnimationDecision(t *testing.T) {
 // between requests, so something must take the line back before the command
 // prints. A build where startAnimation ran but its writers were not installed
 // left the flag stuck in front of the output.
+// probeWriters adds a command that notes the writers it runs with, which an
+// invocation restores once it ends, and prints through them.
+func probeWriters(t *testing.T) (out, errOut *io.Writer) {
+	t.Helper()
+	out, errOut = new(io.Writer), new(io.Writer)
+	probe := &cobra.Command{Use: "probe", Run: func(cmd *cobra.Command, _ []string) {
+		*out, *errOut = cmd.OutOrStdout(), cmd.ErrOrStderr()
+		fmt.Fprintln(cmd.OutOrStdout(), "probe output")
+	}}
+	rootCmd.AddCommand(probe)
+	t.Cleanup(func() { rootCmd.RemoveCommand(probe) })
+	return out, errOut
+}
+
+// counted reports whether w is the invocation's bare byte counter, with
+// nothing wrapped around it.
+func counted(w io.Writer) bool {
+	_, ok := w.(*countingWriter)
+	return ok
+}
+
 func TestAnimationOwnsTheTerminalLine(t *testing.T) {
 	// Given an invocation that animates, turned on the way a user would
 	t.Setenv(featureflags.EnvOverrides, "loading_animation")
 	fakeStderrTTY(t, true)
 	restoreAnimation(t, &bytes.Buffer{})
+	outW, errW := probeWriters(t)
 
 	// When a command runs
-	out, err := run("", "self", "flag", "list")
+	out, err := run("", "probe")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,14 +133,14 @@ func TestAnimationOwnsTheTerminalLine(t *testing.T) {
 	}
 	// And neither of the command's writers is the bare stream any more: a flag
 	// standing on the line would never be cleared if either were
-	if _, ok := rootCmd.OutOrStdout().(*bytes.Buffer); ok {
+	if counted(*outW) {
 		t.Error("command output writes straight past the flag")
 	}
-	if _, ok := rootCmd.ErrOrStderr().(*bytes.Buffer); ok {
+	if counted(*errW) {
 		t.Error("command errors write straight past the flag")
 	}
 	// And output written through them still arrives
-	if !bytes.Contains([]byte(out), []byte("loading_animation")) {
+	if !bytes.Contains([]byte(out), []byte("probe output")) {
 		t.Errorf("output did not arrive through the guarded writer: %q", out)
 	}
 }
@@ -127,9 +151,10 @@ func TestAnimationLeavesWritersAloneWhenOff(t *testing.T) {
 	fakeStderrTTY(t, true)
 	drawn := &bytes.Buffer{}
 	restoreAnimation(t, drawn)
+	outW, _ := probeWriters(t)
 
 	// When a command runs
-	if _, err := run("", "self", "flag", "list"); err != nil {
+	if _, err := run("", "probe"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -138,7 +163,7 @@ func TestAnimationLeavesWritersAloneWhenOff(t *testing.T) {
 	if activeFlag != nil {
 		t.Error("drew a flag with the animation switched off")
 	}
-	if _, ok := rootCmd.OutOrStdout().(*bytes.Buffer); !ok {
+	if !counted(*outW) {
 		t.Error("command output was wrapped with the animation off")
 	}
 	releaseLine()
