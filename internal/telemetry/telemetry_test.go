@@ -127,11 +127,16 @@ func queueLen(t *testing.T) int {
 }
 
 func TestRecordAndList(t *testing.T) {
+	// Given
 	isolate(t)
 	now := time.Now()
+
+	// When
 	record(t, event("flag get", now), event("flag list", now.Add(-time.Minute)))
 
 	got, err := List()
+
+	// Then
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	assert.Equal(t, "flag list", got[0].Metadata["flagsmith.cli.command"], "oldest first")
@@ -140,6 +145,7 @@ func TestRecordAndList(t *testing.T) {
 }
 
 func TestRecordDropsTheOldestBeyondTheCap(t *testing.T) {
+	// Given
 	isolate(t)
 	dir, err := Dir()
 	require.NoError(t, err)
@@ -151,8 +157,10 @@ func TestRecordDropsTheOldestBeyondTheCap(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), raw, 0o600))
 	}
 
+	// When
 	record(t, event("newest", time.Now()))
 
+	// Then
 	got, err := List()
 	require.NoError(t, err)
 	require.Len(t, got, MaxEvents)
@@ -161,6 +169,7 @@ func TestRecordDropsTheOldestBeyondTheCap(t *testing.T) {
 }
 
 func TestSendDelivers(t *testing.T) {
+	// Given
 	isolate(t)
 	api := newEventsAPI(t, `{}`, http.StatusAccepted)
 	s := settings(t, api.URL)
@@ -168,7 +177,10 @@ func TestSendDelivers(t *testing.T) {
 	record(t, event("flag list", at), event("flag get", at.Add(time.Second)))
 	setBackoff(true)
 
+	// When
 	n, err := Send(context.Background(), s, httpClient())
+
+	// Then
 	require.NoError(t, err)
 	assert.Equal(t, 2, n)
 	_, events := api.received()
@@ -198,11 +210,15 @@ func TestSendSettlesEachOutcome(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Given
 			isolate(t)
 			api := newEventsAPI(t, tc.body, tc.statuses...)
 			record(t, event("flag list", time.Now()))
 
+			// When
 			_, err := Send(context.Background(), settings(t, api.URL), httpClient())
+
+			// Then
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 			} else {
@@ -215,18 +231,23 @@ func TestSendSettlesEachOutcome(t *testing.T) {
 }
 
 func TestSendUnreachableKeepsEvents(t *testing.T) {
+	// Given
 	isolate(t)
 	api := newEventsAPI(t, `{}`, http.StatusAccepted)
 	api.Close()
 	record(t, event("flag list", time.Now()))
 
+	// When
 	_, err := Send(context.Background(), settings(t, api.URL), httpClient())
+
+	// Then
 	require.Error(t, err)
 	assert.Equal(t, 1, queueLen(t), "kept for the next sender")
 	assert.True(t, backingOff())
 }
 
 func TestSendDropsExpiredAndUnreadableEvents(t *testing.T) {
+	// Given
 	isolate(t)
 	api := newEventsAPI(t, `{}`, http.StatusAccepted)
 	record(t, event("stale", time.Now().Add(-MaxAge-time.Hour)), event("fresh", time.Now()))
@@ -234,11 +255,17 @@ func TestSendDropsExpiredAndUnreadableEvents(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "0000000000001-garbage.json"), []byte("{"), 0o600))
 
+	// When
 	listed, err := List()
+
+	// Then
 	require.NoError(t, err)
 	require.Len(t, listed, 1, "only what will be sent is listed")
 
+	// When
 	n, err := Send(context.Background(), settings(t, api.URL), httpClient())
+
+	// Then
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
 	_, events := api.received()
@@ -248,15 +275,21 @@ func TestSendDropsExpiredAndUnreadableEvents(t *testing.T) {
 }
 
 func TestSendDisabled(t *testing.T) {
+	// Given
 	isolate(t)
 	s := settings(t, "")
 	s.Enabled = false
+
+	// When
 	_, err := Send(context.Background(), s, httpClient())
+
+	// Then
 	require.ErrorIs(t, err, ErrDisabled)
 	require.NoError(t, SendInBackground(context.Background(), s, httpClient(), 0))
 }
 
 func TestSendInBackgroundLingersForMoreEvents(t *testing.T) {
+	// Given
 	isolate(t)
 	api := newEventsAPI(t, `{}`, http.StatusAccepted)
 	prev := pollInterval
@@ -264,14 +297,20 @@ func TestSendInBackgroundLingersForMoreEvents(t *testing.T) {
 	t.Cleanup(func() { pollInterval = prev })
 	record(t, event("first", time.Now()))
 
+	// When
 	done := make(chan error)
 	go func() {
 		done <- SendInBackground(context.Background(), settings(t, api.URL), httpClient(), 500*time.Millisecond)
 	}()
+
+	// Then
 	require.Eventually(t, func() bool { _, e := api.received(); return len(e) == 1 }, 5*time.Second, 10*time.Millisecond)
 	assert.True(t, senderAlive(), "a lingering sender holds the lock")
+
+	// When
 	record(t, event("second", time.Now()))
 
+	// Then
 	require.NoError(t, <-done)
 	requests, events := api.received()
 	assert.Equal(t, 2, requests)
@@ -327,58 +366,95 @@ func TestNoSpawnWhenTheLockCantBeChecked(t *testing.T) {
 }
 
 func TestSendInBackgroundHonoursBackoffAndLock(t *testing.T) {
+	// Given
 	isolate(t)
 	api := newEventsAPI(t, `{}`, http.StatusAccepted)
 	s := settings(t, api.URL)
 	record(t, event("flag list", time.Now()))
 
+	// Given
 	setBackoff(true)
+
+	// When, Then
 	require.NoError(t, SendInBackground(context.Background(), s, httpClient(), 0))
+
+	// Given
 	setBackoff(false)
 	l, err := senderLock()
 	require.NoError(t, err)
 	locked, err := l.TryLock()
 	require.True(t, locked, err)
+
+	// When, Then
 	require.ErrorIs(t, SendInBackground(context.Background(), s, httpClient(), 0), errLocked)
+
+	// When
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	_, err = Send(ctx, s, httpClient())
+
+	// Then
 	require.ErrorContains(t, err, "waiting for a background telemetry send to finish", "a foreground send waits for the lock")
 	require.NoError(t, l.Close())
 	assert.FileExists(t, l.Path(), "releasing leaves the lock file in place")
 
+	// Then
 	requests, _ := api.received()
 	assert.Equal(t, 0, requests)
+
+	// When, Then
 	require.NoError(t, SendInBackground(context.Background(), s, httpClient(), 0))
 	requests, _ = api.received()
 	assert.Equal(t, 1, requests)
 }
 
 func TestMaybeSpawn(t *testing.T) {
+	// Given
 	spawns := isolate(t)
 	s := settings(t, "")
 
+	// When
 	MaybeSpawn(s)
+
+	// Then
 	assert.Equal(t, int32(0), spawns.Load(), "nothing queued")
 
+	// Given
 	record(t, event("flag list", time.Now()))
 	off := s
 	off.Enabled = false
+
+	// When
 	MaybeSpawn(off)
+
+	// Then
 	assert.Equal(t, int32(0), spawns.Load(), "disabled")
 
+	// When
 	MaybeSpawn(s)
+
+	// Then
 	assert.Equal(t, int32(1), spawns.Load())
 
+	// Given
 	l, err := senderLock()
 	require.NoError(t, err)
 	locked, err := l.TryLock()
 	require.True(t, locked, err)
+
+	// When
 	MaybeSpawn(s)
+
+	// Then
 	assert.Equal(t, int32(1), spawns.Load(), "a sender is alive to pick it up")
 	require.NoError(t, l.Close())
 
+	// Given
 	setBackoff(true)
+
+	// When
 	MaybeSpawn(s)
+
+	// Then
 	assert.Equal(t, int32(1), spawns.Load(), "backing off after a failure")
 }

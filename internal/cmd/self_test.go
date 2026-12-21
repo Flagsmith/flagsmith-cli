@@ -112,13 +112,21 @@ func TestSelfConfigKeys(t *testing.T) {
 }
 
 func TestSelfConfigBadSetting(t *testing.T) {
+	// Given
 	enableSelfFlags(t, 200, "[]")
 	t.Setenv(featureflags.EnvSDKAPIURL, "edge.example.com")
+
+	// When
 	out, err := run("", "self", "config")
+
+	// Then
 	require.ErrorContains(t, err, `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL`)
 	assert.NotContains(t, out, "Warning:", "self config reports it once, as its error")
 
+	// When
 	out, err = run("", "self", "flag", "list")
+
+	// Then
 	require.NoError(t, err)
 	assert.Contains(t, out, `Warning: FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL; the CLI's own feature flags and telemetry are disabled`)
 }
