@@ -124,7 +124,7 @@ func TestLoadSettings(t *testing.T) {
 		{
 			name:    "not a URL",
 			env:     map[string]string{EnvSDKAPIURL: "edge.api.flagsmith.com"},
-			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com/" is not an http(s) URL`,
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com" is not an http(s) URL`,
 		},
 		{
 			name: "events API",
@@ -134,7 +134,7 @@ func TestLoadSettings(t *testing.T) {
 		{
 			name:    "events API not a URL",
 			env:     map[string]string{EnvEventsAPIURL: "events.api.flagsmith.com"},
-			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.api.flagsmith.com/" is not an http(s) URL`,
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.api.flagsmith.com" is not an http(s) URL`,
 		},
 		{
 			name:    "server-side key",

@@ -45,8 +45,9 @@ func startFeatureFlags(cmd *cobra.Command) {
 
 	settings, err := featureflags.LoadSettings(os.Getenv)
 	if err != nil {
-		if !quiet {
-			fmt.Fprintf(errOut, "Warning: %v; the CLI's own feature flags are disabled\n", err)
+		// self config fails with the same error, so it needs no warning first.
+		if !quiet && cmd != selfConfigCmd {
+			fmt.Fprintf(errOut, "Warning: %v; the CLI's own feature flags and telemetry are disabled\n", err)
 		}
 		settings.Enabled = false
 	}

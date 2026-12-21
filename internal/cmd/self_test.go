@@ -94,7 +94,11 @@ func TestSelfConfigServerSideKey(t *testing.T) {
 	t.Setenv(featureflags.EnvEnvironmentKey, "ser.secret")
 	out, err := run("", "self", "config")
 	require.ErrorContains(t, err, "server-side key")
-	assert.Contains(t, out, "Warning: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY holds a server-side key")
+	assert.NotContains(t, out, "Warning:", "self config reports it once, as its error")
+
+	out, err = run("", "self", "flag", "list")
+	require.NoError(t, err)
+	assert.Contains(t, out, "Warning: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY holds a server-side key, which is a secret: use the environment's client-side key; the CLI's own feature flags and telemetry are disabled")
 }
 
 func TestSelfFlagListNeverFetched(t *testing.T) {
