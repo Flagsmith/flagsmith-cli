@@ -177,8 +177,7 @@ sends any queued telemetry too.`,
 		hc := httpx.New(userAgent())
 		if selfFlagBackground {
 			_ = featureflags.RefreshInBackground(cmd.Context(), hc)
-			// Send queued telemetry too, without lingering: whatever this
-			// process can do in the background, it does in one go.
+			// Send queued telemetry too, without lingering.
 			_ = telemetry.SendInBackground(cmd.Context(), telemetrySettings(), httpx.New(userAgent()), 0)
 			return nil
 		}
