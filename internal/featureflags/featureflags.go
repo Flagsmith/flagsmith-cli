@@ -142,6 +142,5 @@ func FetchedAt() time.Time {
 	return time.Time{}
 }
 
-// InstallationID is this invocation's installation ID; "" when Flagsmith on
-// Flagsmith is disabled.
+// InstallationID is this invocation's installation ID; "" when both flags and telemetry are off.
 func InstallationID() string { return current().installationID }
