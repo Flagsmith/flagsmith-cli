@@ -38,10 +38,9 @@ const (
 // ErrDisabled means telemetry is disabled, so nothing is recorded or sent.
 var ErrDisabled = errors.New("the CLI's telemetry is disabled")
 
-// Enabled reports whether s allows recording and sending events: telemetry
-// shares Flagsmith on Flagsmith's opt-outs, and needs an events API to send to.
+// Enabled reports whether s allows recording and sending events.
 func Enabled(s featureflags.Settings) bool {
-	return s.Enabled && s.EventsAPIURL != "/"
+	return s.EventsEnabled
 }
 
 // Event is one queued event, as it is sent to the events API.

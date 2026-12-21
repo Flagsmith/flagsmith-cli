@@ -26,7 +26,7 @@ func organisationPath() (string, error) {
 // the trait is sent.
 func NoteOrganisation(id int) {
 	s := current().settings
-	if id <= 0 || !s.Enabled || s.SDKAPIURL != saasSDKAPIURL || readOrganisation() == id {
+	if id <= 0 || (!s.Enabled && !s.EventsEnabled) || s.SDKAPIURL != saasSDKAPIURL || readOrganisation() == id {
 		return
 	}
 	path, err := organisationPath()

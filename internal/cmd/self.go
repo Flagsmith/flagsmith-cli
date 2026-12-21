@@ -44,12 +44,11 @@ func startFeatureFlags(cmd *cobra.Command) {
 	refresh := cmd == selfFlagRefreshCmd || quiet
 
 	settings, err := featureflags.LoadSettings(os.Getenv)
-	if err != nil {
-		// self config fails with the same error, so it needs no warning first.
-		if !quiet && cmd != selfConfigCmd {
-			fmt.Fprintf(errOut, "Warning: %v; the CLI's own feature flags and telemetry are disabled\n", err)
+	// self config fails with the same error, so it needs no warning first.
+	if err != nil && !quiet && cmd != selfConfigCmd {
+		for line := range strings.SplitSeq(err.Error(), "\n") {
+			fmt.Fprintf(errOut, "Warning: %s\n", line)
 		}
-		settings.Enabled = false
 	}
 	overrides, warnings := featureflags.ParseOverrides(append([]string{os.Getenv(featureflags.EnvOverrides)}, selfFlagOverrides...)...)
 	if !quiet {
@@ -82,11 +81,12 @@ flagsmith self telemetry inspect prints the events queued to send.
 
 Configuration:
 
-    FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags or send telemetry
+    FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags
     FLAGSMITH_ON_FLAGSMITH_SDK_API_URL      the SDK API to fetch flags from
-    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the environment key for Flagsmith's own APIs
+    FLAGSMITH_ON_FLAGSMITH_EVENTS_ENABLED   false to never record or send telemetry
     FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL   the events API to send telemetry to
-    DO_NOT_TRACK                            1 to never fetch flags or send telemetry
+    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the environment key for Flagsmith's own APIs
+    DO_NOT_TRACK                            1 for both of the falses above
 
 For an API of your own, scope the key to its host, as for FLAGSMITH_API_KEY:
 FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com for flagsmith.acme.com.`
@@ -95,6 +95,14 @@ var selfCmd = &cobra.Command{
 	Use:   "self",
 	Short: "Inspect and manage the Flagsmith CLI itself",
 	Long:  selfLong,
+}
+
+// enabledState is a switch as self config shows it.
+func enabledState(on bool) string {
+	if on {
+		return "enabled"
+	}
+	return "disabled"
 }
 
 // keyValue is an environment key as self config shows it: cut down to its first
@@ -139,7 +147,8 @@ var selfConfigCmd = &cobra.Command{
 			EventsAPIURL         resolved `json:"eventsApiUrl"`
 			EnvironmentKey       resolved `json:"environmentKey"`
 			EventsEnvironmentKey resolved `json:"eventsEnvironmentKey"`
-			Enabled              resolved `json:"flagsmithOnFlagsmithEnabled"`
+			FlagsEnabled         resolved `json:"flagsEnabled"`
+			TelemetryEnabled     resolved `json:"telemetryEnabled"`
 		}{
 			installation,
 			resolved{Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
@@ -147,19 +156,17 @@ var selfConfigCmd = &cobra.Command{
 			key,
 			eventsKey,
 			resolved{Value: settings.Enabled, Source: settings.EnabledSource},
+			resolved{Value: settings.EventsEnabled, Source: settings.EventsEnabledSource},
 		}
 		return output.Render(cmd.OutOrStdout(), data, outputOpts(), func(w io.Writer) error {
-			enabled := "disabled"
-			if settings.Enabled {
-				enabled = "enabled"
-			}
 			fields := []output.Field{
 				{Label: "Installation ID", Value: formatValue(installation), Source: installationSource},
 				{Label: "SDK API", Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
 				{Label: "Events API", Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
 				{Label: "Environment key", Value: formatValue(key), Source: key.Source},
 				{Label: "Events environment key", Value: formatValue(eventsKey), Source: eventsKey.Source},
-				{Label: "Flagsmith on Flagsmith", Value: enabled, Source: settings.EnabledSource},
+				{Label: "Feature flags", Value: enabledState(settings.Enabled), Source: settings.EnabledSource},
+				{Label: "Telemetry", Value: enabledState(settings.EventsEnabled), Source: settings.EventsEnabledSource},
 			}
 			return output.Detail(w, fields)
 		})

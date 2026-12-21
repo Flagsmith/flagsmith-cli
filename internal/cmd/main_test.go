@@ -24,6 +24,7 @@ func TestMain(m *testing.M) {
 		os.Unsetenv(name)
 	}
 	os.Setenv(featureflags.EnvEnabled, "false")
+	os.Setenv(featureflags.EnvEventsEnabled, "false")
 	featureflags.Spawn = func() error { return nil }
 	telemetry.Spawn = func() error { return nil }
 	os.Exit(m.Run())

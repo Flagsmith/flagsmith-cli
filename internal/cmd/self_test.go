@@ -35,6 +35,7 @@ func enableSelfFlags(t *testing.T, status int, flags string) (served, spawned *a
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(featureflags.EnvEnabled, "true")
+	t.Setenv(featureflags.EnvEventsEnabled, "true")
 	t.Setenv(featureflags.EnvSDKAPIURL, srv.URL+"/api/v1/")
 	t.Setenv(featureflags.EnvEnvironmentKey, "test-key")
 	t.Setenv(envscope.Name(featureflags.EnvEnvironmentKey, srv.URL), "test-key")
@@ -58,7 +59,7 @@ func TestSelfConfig(t *testing.T) {
 	assert.Regexp(t, `SDK API\s+.*\n\s*Events API\s+http://127\.0\.0\.1:\d+/events/\s+env\s*\n\s*Environment key\s+test…\s+env\s*\n\s*Events environment key\s+test…\s+env`, out,
 		"the events API follows the SDK API, and keys are masked")
 	assert.NotContains(t, out, "test-key")
-	assert.Regexp(t, `Flagsmith on Flagsmith\s+enabled\s+env`, out)
+	assert.Regexp(t, `Feature flags\s+enabled\s+env\s*\n\s*Telemetry\s+enabled\s+env`, out)
 	assert.Equal(t, int32(1), spawned.Load(), "no cache yet: refresh in the background")
 
 	out, err = run("", "self", "config", "--json")
@@ -67,7 +68,8 @@ func TestSelfConfig(t *testing.T) {
 	var got map[string]resolved
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	assert.Regexp(t, `^[0-9a-f-]{36}$`, got["installationId"].Value)
-	assert.Equal(t, resolved{Value: true, Source: "env"}, got["flagsmithOnFlagsmithEnabled"])
+	assert.Equal(t, resolved{Value: true, Source: "env"}, got["flagsEnabled"])
+	assert.Equal(t, resolved{Value: true, Source: "env"}, got["telemetryEnabled"])
 	assert.Equal(t, resolved{Value: "test…", Source: "env"}, got["environmentKey"])
 	assert.Equal(t, resolved{Value: "test…", Source: "env"}, got["eventsEnvironmentKey"])
 
@@ -83,6 +85,7 @@ func TestSelfConfig(t *testing.T) {
 func TestSelfConfigDoNotTrack(t *testing.T) {
 	enableSelfFlags(t, 200, "[]")
 	t.Setenv(featureflags.EnvEnabled, "")
+	t.Setenv(featureflags.EnvEventsEnabled, "")
 	t.Setenv(featureflags.EnvSDKAPIURL, "")
 	t.Setenv("DO_NOT_TRACK", "1")
 
@@ -91,7 +94,8 @@ func TestSelfConfigDoNotTrack(t *testing.T) {
 	var got map[string]resolved
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	assert.Equal(t, resolved{Value: nil, Source: "default"}, got["installationId"])
-	assert.Equal(t, resolved{Value: false, Source: "env"}, got["flagsmithOnFlagsmithEnabled"])
+	assert.Equal(t, resolved{Value: false, Source: "env"}, got["flagsEnabled"])
+	assert.Equal(t, resolved{Value: false, Source: "env"}, got["telemetryEnabled"])
 }
 
 func TestSelfConfigKeys(t *testing.T) {
@@ -128,7 +132,21 @@ func TestSelfConfigBadSetting(t *testing.T) {
 
 	// Then
 	require.NoError(t, err)
-	assert.Contains(t, out, `Warning: FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL; the CLI's own feature flags and telemetry are disabled`)
+	assert.Contains(t, out, `Warning: FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.example.com" is not an http(s) URL; the CLI's own feature flags are disabled`)
+}
+
+func TestBadTelemetrySettingKeepsFlags(t *testing.T) {
+	// Given
+	enableSelfFlags(t, 200, "[]")
+	t.Setenv(featureflags.EnvEventsAPIURL, "events.example.com")
+
+	// When
+	out, err := run("", "self", "flag", "refresh")
+
+	// Then
+	require.NoError(t, err, "flags are still fetched")
+	assert.Contains(t, out, `Warning: FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.example.com" is not an http(s) URL; telemetry is disabled`)
+	assert.NotContains(t, out, "feature flags are disabled")
 }
 
 func TestSelfFlagListNeverFetched(t *testing.T) {

@@ -278,7 +278,7 @@ func TestSendDisabled(t *testing.T) {
 	// Given
 	isolate(t)
 	s := settings(t, "")
-	s.Enabled = false
+	s.EventsEnabled = false
 
 	// When
 	_, err := Send(context.Background(), s, httpClient())
@@ -423,7 +423,7 @@ func TestMaybeSpawn(t *testing.T) {
 	// Given
 	record(t, event("flag list", time.Now()))
 	off := s
-	off.Enabled = false
+	off.EventsEnabled = false
 
 	// When
 	MaybeSpawn(off)

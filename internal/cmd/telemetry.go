@@ -15,13 +15,10 @@ import (
 // telemetrySendBackground is `self telemetry send --background`.
 var telemetrySendBackground bool
 
-// telemetrySettings are the settings telemetry runs on, which it shares with
-// the CLI's own flags; an invalid setting disables both.
+// telemetrySettings are the settings telemetry runs on: an invalid one has
+// turned it off.
 func telemetrySettings() featureflags.Settings {
-	s, err := featureflags.LoadSettings(os.Getenv)
-	if err != nil {
-		s.Enabled = false
-	}
+	s, _ := featureflags.LoadSettings(os.Getenv)
 	return s
 }
 
@@ -49,8 +46,8 @@ func sendTelemetryLater(cmd *cobra.Command) {
 
 const selfTelemetryLong = `Inspect and send the CLI's usage telemetry.
 
-Set DO_NOT_TRACK=1 or FLAGSMITH_ON_FLAGSMITH_ENABLED=false to record and send
-nothing. FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL sets the events API.`
+Set DO_NOT_TRACK=1 or FLAGSMITH_ON_FLAGSMITH_EVENTS_ENABLED=false to record and
+send nothing. FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL sets the events API.`
 
 var selfTelemetryCmd = &cobra.Command{
 	Use:   "telemetry",

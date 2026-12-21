@@ -1,6 +1,7 @@
 package featureflags
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -11,6 +12,7 @@ import (
 // Environment variables configuring Flagsmith on Flagsmith.
 const (
 	EnvEnabled        = "FLAGSMITH_ON_FLAGSMITH_ENABLED"
+	EnvEventsEnabled  = "FLAGSMITH_ON_FLAGSMITH_EVENTS_ENABLED"
 	EnvSDKAPIURL      = "FLAGSMITH_ON_FLAGSMITH_SDK_API_URL"
 	EnvEnvironmentKey = "FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY"
 	EnvEventsAPIURL   = "FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL"
@@ -51,33 +53,39 @@ const (
 )
 
 // Settings is where the CLI's flags come from, where its usage telemetry goes,
-// and whether either happens at all. Each value carries its source. An
-// EventsAPIURL of "/" means a build left it empty: no telemetry is sent.
+// and whether either happens at all. Each value carries its source.
 type Settings struct {
+	// Enabled is whether the CLI's feature flags are fetched.
 	Enabled              bool
 	EnabledSource        string
 	SDKAPIURL            string
 	SDKAPIURLSource      string
 	EnvironmentKey       string
 	EnvironmentKeySource string
-	EventsAPIURL         string
-	EventsAPIURLSource   string
+	// EventsEnabled is whether usage telemetry is recorded and sent.
+	EventsEnabled       bool
+	EventsEnabledSource string
+	EventsAPIURL        string
+	EventsAPIURLSource  string
 	// EventsEnvironmentKey is the key telemetry is sent with: like
 	// EnvironmentKey, the one for its own host.
 	EventsEnvironmentKey       string
 	EventsEnvironmentKeySource string
 }
 
-// LoadSettings resolves Settings from the environment. An invalid value is an
-// error; the caller decides whether that disables flags or fails a command.
+// LoadSettings resolves Settings from the environment. A bad setting turns off
+// the half it configures, feature flags or telemetry, and is returned as an
+// error saying so; the other half is unaffected.
 func LoadSettings(getenv func(string) string) (Settings, error) {
 	s := Settings{
-		Enabled:            true,
-		EnabledSource:      SourceDefault,
-		SDKAPIURL:          normaliseURL(DefaultSDKAPIURL),
-		SDKAPIURLSource:    SourceDefault,
-		EventsAPIURL:       normaliseURL(DefaultEventsAPIURL),
-		EventsAPIURLSource: SourceDefault,
+		Enabled:             true,
+		EnabledSource:       SourceDefault,
+		SDKAPIURL:           normaliseURL(DefaultSDKAPIURL),
+		SDKAPIURLSource:     SourceDefault,
+		EventsEnabled:       true,
+		EventsEnabledSource: SourceDefault,
+		EventsAPIURL:        normaliseURL(DefaultEventsAPIURL),
+		EventsAPIURLSource:  SourceDefault,
 	}
 	if v := strings.TrimSpace(getenv(EnvSDKAPIURL)); v != "" {
 		s.SDKAPIURL = normaliseURL(v)
@@ -88,39 +96,58 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 		s.EventsAPIURLSource = SourceEnv
 	}
 
-	// FLAGSMITH_ON_FLAGSMITH_ENABLED=false and DO_NOT_TRACK are the same kill
-	// switch, wherever flags are fetched from. When both are set, an opt-out
-	// from either wins.
-	if v := strings.TrimSpace(getenv(EnvEnabled)); v != "" {
-		enabled, ok := parseBool(v)
-		if !ok {
-			return s, fmt.Errorf("%s=%q is not a boolean", EnvEnabled, v)
-		}
-		s.Enabled, s.EnabledSource = enabled, SourceEnv
-	}
+	flagsErr := readSwitch(getenv, EnvEnabled, &s.Enabled, &s.EnabledSource)
+	eventsErr := readSwitch(getenv, EnvEventsEnabled, &s.EventsEnabled, &s.EventsEnabledSource)
+	// DO_NOT_TRACK turns off both, whatever else is set.
 	if doNotTrack(getenv(EnvDoNotTrack)) {
 		s.Enabled, s.EnabledSource = false, SourceEnv
+		s.EventsEnabled, s.EventsEnabledSource = false, SourceEnv
 	}
 
-	if err := validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, getenv, DefaultSDKAPIURL, "the built-in SDK API URL"); err != nil {
-		return s, err
+	if flagsErr == nil {
+		flagsErr = validateURL(s.SDKAPIURL, s.SDKAPIURLSource, EnvSDKAPIURL, getenv, DefaultSDKAPIURL, "the built-in SDK API URL")
 	}
-	if err := validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, getenv, DefaultEventsAPIURL, "the built-in events API URL"); err != nil {
-		return s, err
+	if flagsErr == nil {
+		var err error
+		s.EnvironmentKey, s.EnvironmentKeySource, err = environmentKey(getenv, s.SDKAPIURL, DefaultSDKAPIURL)
+		if s.Enabled {
+			flagsErr = err
+		}
 	}
-	// A missing key only matters when something would be sent with it.
-	var err error
-	if s.EnvironmentKey, s.EnvironmentKeySource, err = environmentKey(getenv, s.SDKAPIURL, DefaultSDKAPIURL); err != nil && s.Enabled {
-		return s, err
+	if eventsErr == nil {
+		eventsErr = validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, getenv, DefaultEventsAPIURL, "the built-in events API URL")
 	}
-	if s.EventsEnvironmentKey, s.EventsEnvironmentKeySource, err = environmentKey(getenv, s.EventsAPIURL, DefaultEventsAPIURL); err != nil && s.Enabled {
-		return s, err
+	if eventsErr == nil {
+		var err error
+		s.EventsEnvironmentKey, s.EventsEnvironmentKeySource, err = environmentKey(getenv, s.EventsAPIURL, DefaultEventsAPIURL)
+		if s.EventsEnabled {
+			eventsErr = err
+		}
 	}
-	if s.Enabled && (s.SDKAPIURL == "/" || s.EnvironmentKey == "") {
-		// Only a build can leave these empty; there is nothing to fetch from.
-		s.Enabled, s.EnabledSource = false, SourceDefault
+
+	if flagsErr != nil {
+		s.Enabled = false
+		flagsErr = fmt.Errorf("%w; the CLI's own feature flags are disabled", flagsErr)
 	}
-	return s, nil
+	if eventsErr != nil {
+		s.EventsEnabled = false
+		eventsErr = fmt.Errorf("%w; telemetry is disabled", eventsErr)
+	}
+	return s, errors.Join(flagsErr, eventsErr)
+}
+
+// readSwitch reads a boolean setting into enabled, when it's set.
+func readSwitch(getenv func(string) string, name string, enabled *bool, source *string) error {
+	v := strings.TrimSpace(getenv(name))
+	if v == "" {
+		return nil
+	}
+	b, ok := parseBool(v)
+	if !ok {
+		return fmt.Errorf("%s=%q is not a boolean", name, v)
+	}
+	*enabled, *source = b, SourceEnv
+	return nil
 }
 
 // environmentKey is the key for the API at rawURL, scoped to its host the way
@@ -128,25 +155,21 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 // wherever it's set, and FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY or the
 // built-in key only for the default host.
 func environmentKey(getenv func(string) string, rawURL, defaultURL string) (key, source string, err error) {
-	if rawURL == "/" {
-		return "", SourceDefault, nil
-	}
 	if _, v := envscope.Credential(getenv, EnvEnvironmentKey, rawURL, defaultURL); v != "" {
 		return strings.TrimSpace(v), SourceEnv, nil
 	}
 	if envscope.Host(rawURL) == envscope.Host(defaultURL) {
-		return strings.TrimSpace(DefaultEnvironmentKey), SourceDefault, nil
+		if key := strings.TrimSpace(DefaultEnvironmentKey); key != "" {
+			return key, SourceDefault, nil
+		}
+		return "", "", fmt.Errorf("set %s: the built-in environment key is empty", EnvEnvironmentKey)
 	}
 	return "", "", fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", envscope.Name(EnvEnvironmentKey, rawURL), envscope.Host(rawURL), EnvEnvironmentKey)
 }
 
-// validateURL checks a URL setting is http(s). An empty one, which only a
-// build can leave, normalises to "/": there is nowhere to send to, which isn't
-// an error. The error quotes the value as it was given, not as normalised.
+// validateURL checks a URL setting is http(s). The error quotes the value as
+// it was given, not as normalised.
 func validateURL(v, source, envName string, getenv func(string) string, builtInValue, builtIn string) error {
-	if v == "/" {
-		return nil
-	}
 	if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		if source == SourceDefault {
 			return fmt.Errorf("%s=%q is not an http(s) URL", builtIn, builtInValue)

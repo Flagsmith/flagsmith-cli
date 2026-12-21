@@ -74,30 +74,49 @@ func flagJSON(name string, enabled bool, value string) string {
 
 func TestLoadSettings(t *testing.T) {
 	const acmeKey = "FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com"
+	defaults := func() Settings {
+		return Settings{
+			Enabled: true, EnabledSource: "default",
+			SDKAPIURL: DefaultSDKAPIURL, SDKAPIURLSource: "default",
+			EnvironmentKey: DefaultEnvironmentKey, EnvironmentKeySource: "default",
+			EventsEnabled: true, EventsEnabledSource: "default",
+			EventsAPIURL: DefaultEventsAPIURL, EventsAPIURLSource: "default",
+			EventsEnvironmentKey: DefaultEnvironmentKey, EventsEnvironmentKeySource: "default",
+		}
+	}
 	cases := []struct {
 		name    string
 		env     map[string]string
-		want    Settings
+		want    func(*Settings)
 		wantErr string
 	}{
-		{
-			name: "defaults",
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
-		},
+		{name: "defaults", want: func(*Settings) {}},
 		{
 			name: "a key for Flagsmith's own APIs",
 			env:  map[string]string{EnvEnvironmentKey: "mine"},
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", "mine", "env", DefaultEventsAPIURL, "default", "mine", "env"},
+			want: func(s *Settings) {
+				s.EnvironmentKey, s.EnvironmentKeySource = "mine", "env"
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "mine", "env"
+			},
 		},
 		{
 			name: "flags from an instance of one's own, telemetry to Flagsmith's",
 			env:  map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", acmeKey: "acme"},
-			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: func(s *Settings) {
+				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "acme", "env"
+			},
 		},
 		{
-			name:    "an unscoped key isn't sent to an instance of one's own",
-			env:     map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEnvironmentKey: "acme"},
-			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com for flagsmith.acme.com: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY is only sent to Flagsmith's own APIs",
+			name: "an unscoped key isn't sent to an instance of one's own",
+			env:  map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEnvironmentKey: "acme"},
+			want: func(s *Settings) {
+				s.Enabled = false
+				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "acme", "env"
+			},
+			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com for flagsmith.acme.com: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY is only sent to Flagsmith's own APIs; the CLI's own feature flags are disabled",
 		},
 		{
 			name: "everything at an instance of one's own",
@@ -105,85 +124,130 @@ func TestLoadSettings(t *testing.T) {
 				EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEventsAPIURL: "https://events.acme.com",
 				acmeKey: "acme", "FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_events_acme_com": "acme-events",
 			},
-			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env", "https://events.acme.com/", "env", "acme-events", "env"},
+			want: func(s *Settings) {
+				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "acme", "env"
+				s.EventsAPIURL, s.EventsAPIURLSource = "https://events.acme.com/", "env"
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "acme-events", "env"
+			},
 		},
 		{
-			name:    "an events API of one's own without its key",
-			env:     map[string]string{EnvEventsAPIURL: "http://localhost:8080"},
+			name: "an events API of one's own without its key turns off telemetry only",
+			env:  map[string]string{EnvEventsAPIURL: "http://localhost:8080"},
+			want: func(s *Settings) {
+				s.EventsEnabled = false
+				s.EventsAPIURL, s.EventsAPIURLSource = "http://localhost:8080/", "env"
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", ""
+			},
 			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_localhost_8080 for localhost:8080",
 		},
 		{
-			name: "disabled",
+			name: "flags off",
 			env:  map[string]string{EnvEnabled: "false"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: func(s *Settings) { s.Enabled, s.EnabledSource = false, "env" },
 		},
 		{
-			name: "DO_NOT_TRACK",
-			env:  map[string]string{EnvDoNotTrack: "1"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+			name: "telemetry off",
+			env:  map[string]string{EnvEventsEnabled: "false"},
+			want: func(s *Settings) { s.EventsEnabled, s.EventsEnabledSource = false, "env" },
+		},
+		{
+			name: "DO_NOT_TRACK turns off both",
+			env:  map[string]string{EnvDoNotTrack: "1", EnvEnabled: "true", EnvEventsEnabled: "true"},
+			want: func(s *Settings) {
+				s.Enabled, s.EnabledSource = false, "env"
+				s.EventsEnabled, s.EventsEnabledSource = false, "env"
+			},
 		},
 		{
 			name: "DO_NOT_TRACK=0",
 			env:  map[string]string{EnvDoNotTrack: "0"},
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: func(*Settings) {},
 		},
 		{
 			name: "DO_NOT_TRACK with an instance of one's own, and no key for it",
 			env:  map[string]string{EnvDoNotTrack: "1", EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/"},
-			want: Settings{false, "env", "https://flagsmith.acme.com/api/v1/", "env", "", "", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+			want: func(s *Settings) {
+				s.Enabled, s.EnabledSource = false, "env"
+				s.EventsEnabled, s.EventsEnabledSource = false, "env"
+				s.SDKAPIURL, s.SDKAPIURLSource = "https://flagsmith.acme.com/api/v1/", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+			},
 		},
 		{
-			name: "DO_NOT_TRACK wins over explicitly enabled",
-			env:  map[string]string{EnvDoNotTrack: "1", EnvEnabled: "true"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+			name: "not a boolean turns off its half",
+			env:  map[string]string{EnvEnabled: "maybe"},
+			want: func(s *Settings) {
+				s.Enabled = false
+				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+			},
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_ENABLED="maybe" is not a boolean; the CLI's own feature flags are disabled`,
 		},
 		{
-			name: "explicitly disabled wins over DO_NOT_TRACK=0",
-			env:  map[string]string{EnvDoNotTrack: "0", EnvEnabled: "false"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+			name: "not a URL",
+			env:  map[string]string{EnvSDKAPIURL: "edge.api.flagsmith.com"},
+			want: func(s *Settings) {
+				s.Enabled = false
+				s.SDKAPIURL, s.SDKAPIURLSource = "edge.api.flagsmith.com/", "env"
+				s.EnvironmentKey, s.EnvironmentKeySource = "", ""
+			},
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com" is not an http(s) URL; the CLI's own feature flags are disabled`,
 		},
 		{
-			name:    "not a boolean",
-			env:     map[string]string{EnvEnabled: "maybe"},
-			wantErr: `FLAGSMITH_ON_FLAGSMITH_ENABLED="maybe" is not a boolean`,
-		},
-		{
-			name:    "not a URL",
-			env:     map[string]string{EnvSDKAPIURL: "edge.api.flagsmith.com"},
-			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com" is not an http(s) URL`,
-		},
-		{
-			name:    "events API not a URL",
-			env:     map[string]string{EnvEventsAPIURL: "events.api.flagsmith.com"},
-			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="events.api.flagsmith.com" is not an http(s) URL`,
+			name: "/ is not a URL",
+			env:  map[string]string{EnvEventsAPIURL: "/"},
+			want: func(s *Settings) {
+				s.EventsEnabled = false
+				s.EventsAPIURL, s.EventsAPIURLSource = "/", "env"
+				s.EventsEnvironmentKey, s.EventsEnvironmentKeySource = "", ""
+			},
+			wantErr: `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL="/" is not an http(s) URL; telemetry is disabled`,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			want := defaults()
+			tc.want(&want)
+
+			// When
 			got, err := LoadSettings(func(k string) string { return tc.env[k] })
+
+			// Then
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
-				return
+			} else {
+				require.NoError(t, err)
 			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, want, got)
 		})
 	}
 }
 
 func TestBuildDefaults(t *testing.T) {
+	// Given
 	prevURL, prevKey := DefaultSDKAPIURL, DefaultEnvironmentKey
 	t.Cleanup(func() { DefaultSDKAPIURL, DefaultEnvironmentKey = prevURL, prevKey })
-
 	DefaultSDKAPIURL, DefaultEnvironmentKey = "https://flagsmith.acme.com/api/v1", "acme"
-	assert.Equal(t, Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "default", "acme", "default", DefaultEventsAPIURL, "default", "acme", "default"},
-		settings(t, nil))
+
+	// When
+	got := settings(t, nil)
+
+	// Then
+	assert.Equal(t, "https://flagsmith.acme.com/api/v1/", got.SDKAPIURL)
+	assert.Equal(t, "acme", got.EnvironmentKey)
+	assert.Equal(t, "acme", got.EventsEnvironmentKey)
 	assert.Equal(t, "env-key", settings(t, map[string]string{EnvEnvironmentKey: "env-key"}).EnvironmentKey,
 		"the environment still overrides a build's default")
 
+	// When
 	DefaultEnvironmentKey = ""
-	assert.Equal(t, Settings{false, "default", "https://flagsmith.acme.com/api/v1/", "default", "", "default", DefaultEventsAPIURL, "default", "", "default"},
-		settings(t, nil), "a build without a key has nothing to fetch from")
+	got, err := LoadSettings(func(string) string { return "" })
+
+	// Then
+	require.ErrorContains(t, err, "the built-in environment key is empty")
+	assert.False(t, got.Enabled)
+	assert.False(t, got.EventsEnabled)
 }
 
 func TestParseOverrides(t *testing.T) {
@@ -267,13 +331,30 @@ func TestBackoffIsPerContext(t *testing.T) {
 }
 
 func TestStartDisabled(t *testing.T) {
+	// Given
 	spawns := isolate(t)
-	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})
+
+	// When
+	Start(Options{Settings: settings(t, map[string]string{EnvDoNotTrack: "1"})})
+
+	// Then
 	assert.Equal(t, "", InstallationID())
 	assert.Equal(t, int32(0), spawns.Load())
 	path, err := InstallationIDPath()
 	require.NoError(t, err)
 	assert.NoFileExists(t, path, "a disabled CLI must not mint an installation ID")
+}
+
+func TestStartWithTelemetryOnly(t *testing.T) {
+	// Given
+	spawns := isolate(t)
+
+	// When
+	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})
+
+	// Then
+	assert.NotEmpty(t, InstallationID(), "telemetry needs the installation ID")
+	assert.Zero(t, spawns.Load(), "no flags to refresh")
 }
 
 func TestStartFirstRun(t *testing.T) {
@@ -524,7 +605,7 @@ func TestNoteOrganisationWithACustomSDKAPI(t *testing.T) {
 
 func TestNoteOrganisationDisabled(t *testing.T) {
 	isolate(t)
-	Start(Options{Settings: settings(t, map[string]string{EnvEnabled: "false"})})
+	Start(Options{Settings: settings(t, map[string]string{EnvDoNotTrack: "1"})})
 	NoteOrganisation(13)
 	assert.Zero(t, readOrganisation())
 }
