@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 )
 
@@ -80,8 +81,9 @@ func settings(t *testing.T, eventsURL string) featureflags.Settings {
 	t.Helper()
 	s, err := featureflags.LoadSettings(func(k string) string {
 		return map[string]string{
-			featureflags.EnvEventsAPIURL:   eventsURL,
-			featureflags.EnvEnvironmentKey: "test-key",
+			featureflags.EnvEventsAPIURL:                             eventsURL,
+			featureflags.EnvEnvironmentKey:                           "test-key",
+			envscope.Name(featureflags.EnvEnvironmentKey, eventsURL): "test-key",
 		}[k]
 	})
 	require.NoError(t, err)
@@ -306,13 +308,16 @@ func TestUnreadableEventsAreSkipped(t *testing.T) {
 }
 
 func TestNoSpawnWhenTheLockCantBeChecked(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("permissions don't stop this user opening the lock file")
+	}
 	// Given
 	spawns := isolate(t)
 	record(t, event("queued", time.Now()))
-	dir, err := stateDir()
+	l, err := senderLock()
 	require.NoError(t, err)
-	// A directory where the lock file should be: it can't be opened.
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "telemetry.lock"), 0o700))
+	// A lock file this user can't open.
+	require.NoError(t, os.WriteFile(l.Path(), nil, 0o000))
 
 	// When
 	MaybeSpawn(settings(t, "http://127.0.0.1:9/"))

@@ -89,14 +89,33 @@ Configuration:
 
     FLAGSMITH_ON_FLAGSMITH_ENABLED          false to never fetch flags or send telemetry
     FLAGSMITH_ON_FLAGSMITH_SDK_API_URL      the SDK API to fetch flags from
-    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the environment key to fetch flags and send telemetry with
+    FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY  the environment key for Flagsmith's own APIs
     FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL   the events API to send telemetry to
-    DO_NOT_TRACK                            1 to never fetch flags or send telemetry`
+    DO_NOT_TRACK                            1 to never fetch flags or send telemetry
+
+For an API of your own, scope the key to its host, as for FLAGSMITH_API_KEY:
+FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com for flagsmith.acme.com.`
 
 var selfCmd = &cobra.Command{
 	Use:   "self",
 	Short: "Inspect and manage the Flagsmith CLI itself",
 	Long:  selfLong,
+}
+
+// keyValue is an environment key as self config shows it: cut down to its first
+// characters, after any ser. prefix.
+func keyValue(key, source string) resolved {
+	if key == "" {
+		return resolved{Value: nil, Source: source}
+	}
+	shown := 4
+	if strings.HasPrefix(key, "ser.") {
+		shown += len("ser.")
+	}
+	if len(key) > shown {
+		key = key[:shown] + "…"
+	}
+	return resolved{Value: key, Source: source}
 }
 
 var selfConfigCmd = &cobra.Command{
@@ -117,17 +136,21 @@ var selfConfigCmd = &cobra.Command{
 				installationSource = abbreviateHome(path)
 			}
 		}
+		key := keyValue(settings.EnvironmentKey, settings.EnvironmentKeySource)
+		eventsKey := keyValue(settings.EventsEnvironmentKey, settings.EventsEnvironmentKeySource)
 		data := struct {
-			InstallationID resolved `json:"installationId"`
-			SDKAPIURL      resolved `json:"sdkApiUrl"`
-			EventsAPIURL   resolved `json:"eventsApiUrl"`
-			EnvironmentKey resolved `json:"environmentKey"`
-			Enabled        resolved `json:"flagsmithOnFlagsmithEnabled"`
+			InstallationID       resolved `json:"installationId"`
+			SDKAPIURL            resolved `json:"sdkApiUrl"`
+			EventsAPIURL         resolved `json:"eventsApiUrl"`
+			EnvironmentKey       resolved `json:"environmentKey"`
+			EventsEnvironmentKey resolved `json:"eventsEnvironmentKey"`
+			Enabled              resolved `json:"flagsmithOnFlagsmithEnabled"`
 		}{
 			installation,
 			resolved{Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
 			resolved{Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
-			resolved{Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
+			key,
+			eventsKey,
 			resolved{Value: settings.Enabled, Source: settings.EnabledSource},
 		}
 		return output.Render(cmd.OutOrStdout(), data, outputOpts(), func(w io.Writer) error {
@@ -135,13 +158,15 @@ var selfConfigCmd = &cobra.Command{
 			if settings.Enabled {
 				enabled = "enabled"
 			}
-			return output.Detail(w, []output.Field{
+			fields := []output.Field{
 				{Label: "Installation ID", Value: formatValue(installation), Source: installationSource},
 				{Label: "SDK API", Value: settings.SDKAPIURL, Source: settings.SDKAPIURLSource},
 				{Label: "Events API", Value: settings.EventsAPIURL, Source: settings.EventsAPIURLSource},
-				{Label: "Environment key", Value: settings.EnvironmentKey, Source: settings.EnvironmentKeySource},
+				{Label: "Environment key", Value: formatValue(key), Source: key.Source},
+				{Label: "Events environment key", Value: formatValue(eventsKey), Source: eventsKey.Source},
 				{Label: "Flagsmith on Flagsmith", Value: enabled, Source: settings.EnabledSource},
-			})
+			}
+			return output.Detail(w, fields)
 		})
 	},
 }
