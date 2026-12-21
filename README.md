@@ -124,7 +124,7 @@ See `flagsmith self --help`.
 
 ## Telemetry
 
-Usage events are queued on disk and sent to Flagsmith's events API by a background process. Events that fail to send are retried later; the queue keeps at most 1000 events, for at most 10 days.
+Usage events are queued on disk and sent to Flagsmith's events API in the background. Events that fail to send because of a network or server error are retried later; the queue keeps at most 1000 events, for at most 10 days.
 
 - `flagsmith self telemetry inspect` prints the queued events.
 - `flagsmith self telemetry send` sends them now.
