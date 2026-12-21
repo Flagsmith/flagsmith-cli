@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/telemetry"
 )
@@ -51,6 +52,7 @@ func enableTelemetry(t *testing.T, status int) (*fakeEventsAPI, *atomic.Int32) {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv(featureflags.EnvEventsAPIURL, srv.URL)
+	t.Setenv(envscope.Name(featureflags.EnvEnvironmentKey, srv.URL), "test-key")
 	spawned := &atomic.Int32{}
 	prev := telemetry.Spawn
 	telemetry.Spawn = func() error { spawned.Add(1); return nil }

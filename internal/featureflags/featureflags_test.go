@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
+
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 )
 
@@ -71,6 +73,7 @@ func flagJSON(name string, enabled bool, value string) string {
 }
 
 func TestLoadSettings(t *testing.T) {
+	const acmeKey = "FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com"
 	cases := []struct {
 		name    string
 		env     map[string]string
@@ -79,42 +82,65 @@ func TestLoadSettings(t *testing.T) {
 	}{
 		{
 			name: "defaults",
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
-			name: "configured",
-			env:  map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEnvironmentKey: "acme"},
-			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env", DefaultEventsAPIURL, "default"},
+			name: "a key for Flagsmith's own APIs",
+			env:  map[string]string{EnvEnvironmentKey: "mine"},
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", "mine", "env", DefaultEventsAPIURL, "default", "mine", "env"},
+		},
+		{
+			name: "flags from an instance of one's own, telemetry to Flagsmith's",
+			env:  map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", acmeKey: "acme"},
+			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
+		},
+		{
+			name:    "an unscoped key isn't sent to an instance of one's own",
+			env:     map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEnvironmentKey: "acme"},
+			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com for flagsmith.acme.com: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY is only sent to Flagsmith's own APIs",
+		},
+		{
+			name: "everything at an instance of one's own",
+			env: map[string]string{
+				EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1", EnvEventsAPIURL: "https://events.acme.com",
+				acmeKey: "acme", "FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_events_acme_com": "acme-events",
+			},
+			want: Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "env", "acme", "env", "https://events.acme.com/", "env", "acme-events", "env"},
+		},
+		{
+			name:    "an events API of one's own without its key",
+			env:     map[string]string{EnvEventsAPIURL: "http://localhost:8080"},
+			wantErr: "set FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_localhost_8080 for localhost:8080",
 		},
 		{
 			name: "disabled",
 			env:  map[string]string{EnvEnabled: "false"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
 			name: "DO_NOT_TRACK",
 			env:  map[string]string{EnvDoNotTrack: "1"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
 			name: "DO_NOT_TRACK=0",
 			env:  map[string]string{EnvDoNotTrack: "0"},
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
+			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
-			name: "DO_NOT_TRACK with an instance of one's own",
+			name: "DO_NOT_TRACK with an instance of one's own, and no key for it",
 			env:  map[string]string{EnvDoNotTrack: "1", EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/"},
-			want: Settings{false, "env", "https://flagsmith.acme.com/api/v1/", "env", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
+			want: Settings{false, "env", "https://flagsmith.acme.com/api/v1/", "env", "", "", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
 			name: "DO_NOT_TRACK wins over explicitly enabled",
 			env:  map[string]string{EnvDoNotTrack: "1", EnvEnabled: "true"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
 			name: "explicitly disabled wins over DO_NOT_TRACK=0",
 			env:  map[string]string{EnvDoNotTrack: "0", EnvEnabled: "false"},
-			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default"},
+			want: Settings{false, "env", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", DefaultEventsAPIURL, "default", DefaultEnvironmentKey, "default"},
 		},
 		{
 			name:    "not a boolean",
@@ -125,11 +151,6 @@ func TestLoadSettings(t *testing.T) {
 			name:    "not a URL",
 			env:     map[string]string{EnvSDKAPIURL: "edge.api.flagsmith.com"},
 			wantErr: `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL="edge.api.flagsmith.com" is not an http(s) URL`,
-		},
-		{
-			name: "events API",
-			env:  map[string]string{EnvEventsAPIURL: "http://localhost:8080"},
-			want: Settings{true, "default", DefaultSDKAPIURL, "default", DefaultEnvironmentKey, "default", "http://localhost:8080/", "env"},
 		},
 		{
 			name:    "events API not a URL",
@@ -155,13 +176,13 @@ func TestBuildDefaults(t *testing.T) {
 	t.Cleanup(func() { DefaultSDKAPIURL, DefaultEnvironmentKey = prevURL, prevKey })
 
 	DefaultSDKAPIURL, DefaultEnvironmentKey = "https://flagsmith.acme.com/api/v1", "acme"
-	assert.Equal(t, Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "default", "acme", "default", DefaultEventsAPIURL, "default"},
+	assert.Equal(t, Settings{true, "default", "https://flagsmith.acme.com/api/v1/", "default", "acme", "default", DefaultEventsAPIURL, "default", "acme", "default"},
 		settings(t, nil))
 	assert.Equal(t, "env-key", settings(t, map[string]string{EnvEnvironmentKey: "env-key"}).EnvironmentKey,
 		"the environment still overrides a build's default")
 
 	DefaultEnvironmentKey = ""
-	assert.Equal(t, Settings{false, "default", "https://flagsmith.acme.com/api/v1/", "default", "", "default", DefaultEventsAPIURL, "default"},
+	assert.Equal(t, Settings{false, "default", "https://flagsmith.acme.com/api/v1/", "default", "", "default", DefaultEventsAPIURL, "default", "", "default"},
 		settings(t, nil), "a build without a key has nothing to fetch from")
 }
 
@@ -219,7 +240,7 @@ func TestFailedSpawnDoesNotBackOff(t *testing.T) {
 func TestSuccessfulRefreshLiftsTheBackoff(t *testing.T) {
 	spawns := isolate(t)
 	srv, _ := sdkAPI(t, "[]")
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	Start(Options{Settings: s})
 	require.Equal(t, int32(1), spawns.Load())
 	require.NoError(t, Refresh(context.Background(), &http.Client{}))
@@ -277,7 +298,7 @@ func TestRefreshAndResolve(t *testing.T) {
 	spawns := isolate(t)
 	srv, bodies := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+","+
 		flagJSON("test_bool", false, "null")+","+flagJSON("someone_elses", true, `"x"`)+"]")
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 
 	Start(Options{Settings: s, NoRefresh: true})
 	require.NoError(t, Refresh(context.Background(), &http.Client{}))
@@ -320,7 +341,7 @@ func TestRefreshAndResolve(t *testing.T) {
 func TestCacheOfAnotherEnvironmentIsIgnored(t *testing.T) {
 	spawns := isolate(t)
 	srv, _ := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+"]")
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	Start(Options{Settings: s, NoRefresh: true})
 	require.NoError(t, Refresh(context.Background(), &http.Client{}))
 
@@ -335,7 +356,7 @@ func TestCacheOfAnotherEnvironmentIsIgnored(t *testing.T) {
 func TestStaleCacheIsUsedAndRefreshed(t *testing.T) {
 	spawns := isolate(t)
 	srv, _ := sdkAPI(t, "["+flagJSON("test_page_size", true, "50")+"]")
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	Start(Options{Settings: s, NoRefresh: true})
 	require.NoError(t, Refresh(context.Background(), &http.Client{}))
 
@@ -365,7 +386,7 @@ func TestFresh(t *testing.T) {
 func TestRefreshInBackgroundHonoursLock(t *testing.T) {
 	isolate(t)
 	srv, bodies := sdkAPI(t, "[]")
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	Start(Options{Settings: s, NoRefresh: true})
 
 	unlock, err := lock()
@@ -389,7 +410,7 @@ func TestRefreshWaitsForABackgroundRefresh(t *testing.T) {
 		_, _ = w.Write([]byte(`{"flags": [], "traits": []}`))
 	}))
 	t.Cleanup(srv.Close)
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	Start(Options{Settings: s, NoRefresh: true})
 
 	unlock, err := lock() // a background refresh in flight
@@ -465,7 +486,7 @@ func TestConcurrentFirstRuns(t *testing.T) {
 func TestOrganisationTrait(t *testing.T) {
 	isolate(t)
 	srv, bodies := sdkAPI(t, "[]")
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	prev := saasSDKAPIURL
 	saasSDKAPIURL = s.SDKAPIURL // the fake stands in for Flagsmith's SaaS
 	t.Cleanup(func() { saasSDKAPIURL = prev })
@@ -494,7 +515,9 @@ func TestOrganisationTrait(t *testing.T) {
 
 func TestNoteOrganisationWithACustomSDKAPI(t *testing.T) {
 	isolate(t)
-	Start(Options{Settings: settings(t, map[string]string{EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/"}), NoRefresh: true})
+	Start(Options{Settings: settings(t, map[string]string{
+		EnvSDKAPIURL: "https://flagsmith.acme.com/api/v1/", "FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_flagsmith_acme_com": "acme",
+	}), NoRefresh: true})
 	NoteOrganisation(13)
 	assert.Zero(t, readOrganisation(), "an organisation is never sent to another instance, so it isn't noted either")
 }
@@ -509,7 +532,7 @@ func TestNoteOrganisationDisabled(t *testing.T) {
 func TestRefreshUsesThePersistedID(t *testing.T) {
 	isolate(t)
 	srv, bodies := sdkAPI(t, "[]")
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	Start(Options{Settings: s, NoRefresh: true})
 
 	// Another first run won the race after this one started.
@@ -540,7 +563,7 @@ func TestRefreshWhileAnotherFirstRunReplacesTheID(t *testing.T) {
 		_, _ = w.Write([]byte(`{"flags": [], "traits": []}`))
 	}))
 	t.Cleanup(srv.Close)
-	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", EnvEnvironmentKey: "test-key"})
+	s := settings(t, map[string]string{EnvSDKAPIURL: srv.URL + "/api/v1/", envscope.Name(EnvEnvironmentKey, srv.URL): "test-key"})
 	Start(Options{Settings: s, NoRefresh: true})
 
 	require.NoError(t, Refresh(context.Background(), &http.Client{}))

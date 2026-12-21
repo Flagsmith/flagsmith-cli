@@ -118,7 +118,7 @@ We roll out some of the CLI’s features with Flagsmith. Flags are read from a l
 
 - `DO_NOT_TRACK=1` or `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — never fetch flags: defaults and overrides only. Either one opts out, whatever else is set.
 - `FLAGSMITH_ON_FLAGSMITH_OVERRIDES='name,-name,name=value'` or `--self-flag name=value` — override any flag locally.
-- `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL`, `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` — evaluate the CLI's flags on a Flagsmith instance and environment of your own.
+- `FLAGSMITH_ON_FLAGSMITH_SDK_API_URL` and `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>` — evaluate the CLI's flags on a Flagsmith instance and environment of your own. As with the static credentials above, the key is scoped to the instance's host; the unscoped `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY` is only sent to Flagsmith's own APIs.
 
 See `flagsmith self --help`.
 
@@ -129,4 +129,4 @@ Usage events are queued on disk and sent to Flagsmith's events API in the backgr
 - `flagsmith self telemetry inspect` prints the queued events.
 - `flagsmith self telemetry send` sends them now.
 - `DO_NOT_TRACK=1` or `FLAGSMITH_ON_FLAGSMITH_ENABLED=false` — record and send nothing.
-- `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL` — send events to an events API of your own, with `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY`.
+- `FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL` — send events to an events API of your own, with `FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>` for its host.

@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 )
 
@@ -80,8 +81,9 @@ func settings(t *testing.T, eventsURL string) featureflags.Settings {
 	t.Helper()
 	s, err := featureflags.LoadSettings(func(k string) string {
 		return map[string]string{
-			featureflags.EnvEventsAPIURL:   eventsURL,
-			featureflags.EnvEnvironmentKey: "test-key",
+			featureflags.EnvEventsAPIURL:                             eventsURL,
+			featureflags.EnvEnvironmentKey:                           "test-key",
+			envscope.Name(featureflags.EnvEnvironmentKey, eventsURL): "test-key",
 		}[k]
 	})
 	require.NoError(t, err)

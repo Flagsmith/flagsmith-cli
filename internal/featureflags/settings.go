@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
 )
 
 // Environment variables configuring Flagsmith on Flagsmith.
@@ -60,28 +62,26 @@ type Settings struct {
 	EnvironmentKeySource string
 	EventsAPIURL         string
 	EventsAPIURLSource   string
+	// EventsEnvironmentKey is the key telemetry is sent with: like
+	// EnvironmentKey, the one for its own host.
+	EventsEnvironmentKey       string
+	EventsEnvironmentKeySource string
 }
 
 // LoadSettings resolves Settings from the environment. An invalid value is an
 // error; the caller decides whether that disables flags or fails a command.
 func LoadSettings(getenv func(string) string) (Settings, error) {
 	s := Settings{
-		Enabled:              true,
-		EnabledSource:        SourceDefault,
-		SDKAPIURL:            normaliseURL(DefaultSDKAPIURL),
-		SDKAPIURLSource:      SourceDefault,
-		EnvironmentKey:       strings.TrimSpace(DefaultEnvironmentKey),
-		EnvironmentKeySource: SourceDefault,
-		EventsAPIURL:         normaliseURL(DefaultEventsAPIURL),
-		EventsAPIURLSource:   SourceDefault,
+		Enabled:            true,
+		EnabledSource:      SourceDefault,
+		SDKAPIURL:          normaliseURL(DefaultSDKAPIURL),
+		SDKAPIURLSource:    SourceDefault,
+		EventsAPIURL:       normaliseURL(DefaultEventsAPIURL),
+		EventsAPIURLSource: SourceDefault,
 	}
 	if v := strings.TrimSpace(getenv(EnvSDKAPIURL)); v != "" {
 		s.SDKAPIURL = normaliseURL(v)
 		s.SDKAPIURLSource = SourceEnv
-	}
-	if v := strings.TrimSpace(getenv(EnvEnvironmentKey)); v != "" {
-		s.EnvironmentKey = v
-		s.EnvironmentKeySource = SourceEnv
 	}
 	if v := strings.TrimSpace(getenv(EnvEventsAPIURL)); v != "" {
 		s.EventsAPIURL = normaliseURL(v)
@@ -108,11 +108,36 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 	if err := validateURL(s.EventsAPIURL, s.EventsAPIURLSource, EnvEventsAPIURL, getenv, DefaultEventsAPIURL, "the built-in events API URL"); err != nil {
 		return s, err
 	}
-	if s.SDKAPIURL == "/" || s.EnvironmentKey == "" {
+	// A missing key only matters when something would be sent with it.
+	var err error
+	if s.EnvironmentKey, s.EnvironmentKeySource, err = environmentKey(getenv, s.SDKAPIURL, DefaultSDKAPIURL); err != nil && s.Enabled {
+		return s, err
+	}
+	if s.EventsEnvironmentKey, s.EventsEnvironmentKeySource, err = environmentKey(getenv, s.EventsAPIURL, DefaultEventsAPIURL); err != nil && s.Enabled {
+		return s, err
+	}
+	if s.Enabled && (s.SDKAPIURL == "/" || s.EnvironmentKey == "") {
 		// Only a build can leave these empty; there is nothing to fetch from.
 		s.Enabled, s.EnabledSource = false, SourceDefault
 	}
 	return s, nil
+}
+
+// environmentKey is the key for the API at rawURL, scoped to its host the way
+// the CLI's credentials are: FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY_<host>
+// wherever it's set, and FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY or the
+// built-in key only for the default host.
+func environmentKey(getenv func(string) string, rawURL, defaultURL string) (key, source string, err error) {
+	if rawURL == "/" {
+		return "", SourceDefault, nil
+	}
+	if _, v := envscope.Credential(getenv, EnvEnvironmentKey, rawURL, defaultURL); v != "" {
+		return strings.TrimSpace(v), SourceEnv, nil
+	}
+	if envscope.Host(rawURL) == envscope.Host(defaultURL) {
+		return strings.TrimSpace(DefaultEnvironmentKey), SourceDefault, nil
+	}
+	return "", "", fmt.Errorf("set %s for %s: %s is only sent to Flagsmith's own APIs", envscope.Name(EnvEnvironmentKey, rawURL), envscope.Host(rawURL), EnvEnvironmentKey)
 }
 
 // validateURL checks a URL setting is http(s). An empty one, which only a

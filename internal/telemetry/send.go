@@ -168,7 +168,7 @@ func newSender(s featureflags.Settings, httpClient *http.Client) *sender {
 	}
 	hc := *httpClient
 	hc.Transport = outcome
-	client := flagsmith.NewClient(s.EnvironmentKey,
+	client := flagsmith.NewClient(s.EventsEnvironmentKey,
 		flagsmith.WithEvents(context.Background()),
 		flagsmith.WithEventsBaseURL(s.EventsAPIURL),
 		// Sent on FlushEvents only, never on a timer.
