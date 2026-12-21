@@ -14,9 +14,19 @@ const (
 )
 
 // Notice is printed once, when the installation ID is created.
-const Notice = `We roll out some of the CLI’s features with Flagsmith. It sends an anonymous
-installation ID, the CLI version, OS and architecture, and the ID of the Flagsmith
-organisation in use. Set DO_NOT_TRACK=1 to opt out. Details: flagsmith self config
+const Notice = `We roll out some of the CLI’s features with Flagsmith,
+and use its events API for anonymised telemetry.
+
+The CLI sends an anonymous installation ID (not a machine ID!)
+along with general information on the CLI version, platform,
+command invoked, and the Flagsmith organisation in use.
+
+Opt out with DO_NOT_TRACK=1, or FLAGSMITH_ON_FLAGSMITH_EVENTS_ENABLED=false.
+Check details with these commands:
+
+  flagsmith self config
+  flagsmith self telemetry inspect
+
 `
 
 // state is what flags resolve against during one invocation.
@@ -56,7 +66,7 @@ type Options struct {
 func Start(opts Options) {
 	s := &state{settings: opts.Settings, overrides: opts.Overrides}
 	defer func() { active.Store(s) }()
-	if !s.settings.Enabled {
+	if !s.settings.Enabled && !s.settings.EventsEnabled {
 		return
 	}
 	id, created, err := ensureInstallationID()
@@ -67,6 +77,9 @@ func Start(opts Options) {
 		fmt.Fprint(opts.Notice, Notice)
 	}
 	s.installationID = id
+	if !s.settings.Enabled {
+		return
+	}
 	doc := readDocument()
 	if doc.matches(s.settings, Identifier(id)) {
 		s.doc = doc
@@ -129,6 +142,5 @@ func FetchedAt() time.Time {
 	return time.Time{}
 }
 
-// InstallationID is this invocation's installation ID; "" when Flagsmith on
-// Flagsmith is disabled.
+// InstallationID is this invocation's installation ID; "" when both flags and telemetry are off.
 func InstallationID() string { return current().installationID }

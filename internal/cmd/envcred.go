@@ -1,9 +1,10 @@
 package cmd
 
 import (
-	"net/url"
 	"os"
 	"strings"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/envscope"
 )
 
 // Credential env vars name no host, so on their own they cannot say which
@@ -27,43 +28,16 @@ func envBool(name string) bool {
 }
 
 // scopedEnvName is the host-scoped form of a credential variable for an
-// instance URL: the host and port with `-` written `__` and `.` and `:`
-// written `_`. The scheme is not part of the scope. The brackets around an
-// IPv6 literal are dropped rather than encoded — they are URL syntax, and a
-// name carrying them is one no shell can export.
-func scopedEnvName(base, rawURL string) string {
-	host := urlHost(rawURL)
-	host = strings.NewReplacer("[", "", "]", "").Replace(host)
-	host = strings.ReplaceAll(host, "-", "__")
-	host = strings.ReplaceAll(host, ".", "_")
-	host = strings.ReplaceAll(host, ":", "_")
-	return base + "_" + host
-}
+// instance URL; see envscope.Name.
+func scopedEnvName(base, rawURL string) string { return envscope.Name(base, rawURL) }
 
-// urlHost is a URL's host and port, lowercased. A value that does not parse
-// as a URL is treated as a bare host.
-func urlHost(rawURL string) string {
-	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
-		return strings.ToLower(u.Host)
-	}
-	return strings.ToLower(strings.Trim(rawURL, "/"))
-}
+// urlHost is a URL's host and port, lowercased; see envscope.Host.
+func urlHost(rawURL string) string { return envscope.Host(rawURL) }
 
-// envCredential resolves a credential variable for the instance at rawURL,
-// returning the exact variable it came from and its value. The host-scoped form
-// wins wherever it applies; the unscoped form is used only when rawURL is the
-// surface's default host, so a redirected host never receives a credential that
-// was not scoped to it. No credential reports an empty name.
+// envCredential resolves a credential variable for the instance at rawURL; see
+// envscope.Credential.
 func envCredential(base, rawURL, defaultURL string) (name, value string) {
-	if k, v := lookupEnvFold(scopedEnvName(base, rawURL)); v != "" {
-		return k, v
-	}
-	if urlHost(rawURL) == urlHost(defaultURL) {
-		if v := os.Getenv(base); v != "" {
-			return base, v
-		}
-	}
-	return "", ""
+	return envscope.Credential(base, rawURL, defaultURL)
 }
 
 // envVarFor names the variable a user should set to reach an instance — the
@@ -102,19 +76,3 @@ func ignoredUnscopedCredential() (set, use string) {
 func apiKeyVar() string         { return envVarFor(envAPIKey, apiURL, defaultAPIURL) }
 func accessTokenVar() string    { return envVarFor(envAccessToken, apiURL, defaultAPIURL) }
 func environmentKeyVar() string { return envVarFor(envEnvironmentKey, sdkAPIURL, defaultSDKAPIURL) }
-
-// lookupEnvFold finds an environment variable by case-insensitive name,
-// returning the name as actually set. Host-scoped variable names embed a
-// hostname, which is itself case-insensitive.
-func lookupEnvFold(name string) (string, string) {
-	if v := os.Getenv(name); v != "" {
-		return name, v
-	}
-	for _, kv := range os.Environ() {
-		k, v, ok := strings.Cut(kv, "=")
-		if ok && v != "" && strings.EqualFold(k, name) {
-			return k, v
-		}
-	}
-	return "", ""
-}

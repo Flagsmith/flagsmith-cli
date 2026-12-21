@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
 )
 
 // organisationPath is where the last organisation the CLI worked with is kept.
@@ -20,18 +22,18 @@ func organisationPath() (string, error) {
 // with, so the next evaluation sends it as the organisation.id trait. Callers
 // must only note organisations on Flagsmith's own SaaS: elsewhere, the ID means
 // nothing to the CLI's flags, or names someone else's organisation. Nothing is
-// noted unless the CLI's flags come from Flagsmith's SaaS too, the only place
-// the trait is sent.
+// noted unless the CLI's flags come from the build's default SDK API, the only
+// place the trait is sent, which a release build points at Flagsmith's SaaS.
 func NoteOrganisation(id int) {
 	s := current().settings
-	if id <= 0 || !s.Enabled || s.SDKAPIURL != saasSDKAPIURL || readOrganisation() == id {
+	if id <= 0 || (!s.Enabled && !s.EventsEnabled) || !onDefaultSDKAPI(s) || readOrganisation() == id {
 		return
 	}
 	path, err := organisationPath()
 	if err != nil {
 		return
 	}
-	_ = writeFileAtomic(path, []byte(strconv.Itoa(id)+"\n"))
+	_ = atomicfile.Write(path, []byte(strconv.Itoa(id)+"\n"))
 }
 
 // readOrganisation returns the last organisation noted, or 0.

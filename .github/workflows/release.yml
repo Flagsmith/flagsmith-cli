@@ -22,6 +22,8 @@ concurrency:
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    # Holds the Flagsmith on Flagsmith variables the binaries are built with.
+    environment: release
     permissions:
       contents: write # upload release artifacts
       packages: write # push to ghcr.io
@@ -59,6 +61,9 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FLAGSMITH_ON_FLAGSMITH_SDK_API_URL: ${{ vars.FLAGSMITH_ON_FLAGSMITH_SDK_API_URL }}
+          FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL: ${{ vars.FLAGSMITH_ON_FLAGSMITH_EVENTS_API_URL }}
+          FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY: ${{ vars.FLAGSMITH_ON_FLAGSMITH_ENVIRONMENT_KEY }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
       # Attests every file listed in the checksum file.
       - uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1

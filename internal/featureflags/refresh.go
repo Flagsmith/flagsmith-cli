@@ -17,6 +17,9 @@ import (
 
 	flagsmith "github.com/Flagsmith/flagsmith-go-client/v5"
 	"github.com/gofrs/flock"
+
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/atomicfile"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/detach"
 )
 
 const (
@@ -34,7 +37,9 @@ var ErrDisabled = errors.New("the CLI's own feature flags are disabled")
 
 // Spawn starts a detached `flagsmith self flag refresh --background`. Tests
 // replace it.
-var Spawn = spawnDetached
+var Spawn = func() error {
+	return detach.Start("self", "flag", "refresh", "--background")
+}
 
 // maybeSpawnRefresh starts a background refresh for ctx unless one was
 // attempted for the same context within the backoff: the backoff is per
@@ -53,7 +58,7 @@ func maybeSpawnRefresh(key string) {
 			return
 		}
 	}
-	if err := writeFileAtomic(marker, []byte(key)); err != nil {
+	if err := atomicfile.Write(marker, []byte(key)); err != nil {
 		return
 	}
 	if err := Spawn(); err != nil {
@@ -228,9 +233,7 @@ func lock() (func(), error) {
 	return func() { _ = l.Close() }, nil
 }
 
-// refreshLock is the lock refreshes take. Releasing it leaves the file in
-// place: removing it could let two processes lock different files at the same
-// path.
+// refreshLock is the OS file lock refreshes take; releasing it must leave the file in place.
 func refreshLock() (*flock.Flock, error) {
 	dir, err := cacheDir()
 	if err != nil {

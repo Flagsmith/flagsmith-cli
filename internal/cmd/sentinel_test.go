@@ -15,6 +15,7 @@ import (
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/config"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/featureflags"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/prompt"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/telemetry"
 )
 
 // Every exported Err* sentinel must have an explicit hint decision: a hintFor
@@ -41,6 +42,7 @@ func TestEverySentinelHasAHintDecision(t *testing.T) {
 		"config.ErrServerSideKey":      config.ErrServerSideKey,
 		"featureflags.ErrDisabled":     featureflags.ErrDisabled,
 		"prompt.ErrCancelled":          prompt.ErrCancelled,
+		"telemetry.ErrDisabled":        telemetry.ErrDisabled,
 	}
 
 	// Sentinels reviewed and deliberately left without a hint.
