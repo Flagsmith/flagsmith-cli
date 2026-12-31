@@ -286,7 +286,9 @@ If ${VERSION} was released moments ago its archives may still be uploading — r
 	fi
 	mv -f "${tmp}/${BIN_NAME}" "${INSTALL_DIR}/${BIN_NAME}"
 
-	installed=$("${INSTALL_DIR}/${BIN_NAME}" --version 2>/dev/null) ||
+	# Not the CLI's first run, which would create its installation ID, and show
+	# its notice, here.
+	installed=$(DO_NOT_TRACK=1 "${INSTALL_DIR}/${BIN_NAME}" --version 2>/dev/null) ||
 		err "${INSTALL_DIR}/${BIN_NAME} was installed but will not run — wrong platform?"
 	say "${verb} ${installed} ${preposition} ${INSTALL_DIR}/${BIN_NAME}"
 	warn_conflicts

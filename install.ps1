@@ -170,7 +170,15 @@ try {
 }
 
 $exe = Join-Path $BinDir $ExeName
-$installed = & $exe --version
+# Not the CLI's first run, which would create its installation ID, and show its
+# notice, here.
+$doNotTrack = $env:DO_NOT_TRACK
+$env:DO_NOT_TRACK = '1'
+try {
+    $installed = & $exe --version
+} finally {
+    $env:DO_NOT_TRACK = $doNotTrack
+}
 if ($LASTEXITCODE -ne 0) { throw "$exe was installed but will not run" }
 Write-Output "$verb $installed $prep $exe"
 Write-ConflictWarning -Target $exe
