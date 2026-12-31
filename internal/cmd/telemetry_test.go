@@ -95,7 +95,8 @@ func TestSelfTelemetryInspect(t *testing.T) {
 	assert.True(t, strings.HasSuffix(out, "{\n  \"events\": []\n}\n"), "an empty queue: %q", out)
 
 	// Given
-	at := time.Date(2026, 12, 18, 18, 2, 40, 0, time.Local)
+	// Recent: the queue drops events older than 10 days.
+	at := time.UnixMilli(time.Now().UnixMilli())
 	queueEvent(t, "flag get", at)
 
 	// When
