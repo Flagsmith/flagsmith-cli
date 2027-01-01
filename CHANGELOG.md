@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.1](https://github.com/Flagsmith/flagsmith-cli/compare/v2.1.0...v2.1.1) (2027-01-01)
+
+
+### Tests
+
+* Queue a recent event in TestSelfTelemetryInspect ([#144](https://github.com/Flagsmith/flagsmith-cli/issues/144)) ([47c34f5](https://github.com/Flagsmith/flagsmith-cli/commit/47c34f5ef57555119ad96ff30d94e557ffae022e))
+
 ## [2.1.0](https://github.com/Flagsmith/flagsmith-cli/compare/v2.0.0...v2.1.0) (2026-12-21)
 
 
