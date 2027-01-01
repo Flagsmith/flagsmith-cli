@@ -109,7 +109,7 @@ var commandWord = regexp.MustCompile(`^[A-Za-z_-]{1,23}$`)
 func recordedCommand(cmd *cobra.Command, err error) string {
 	path := strings.TrimPrefix(strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()), " ")
 	var usage *usageError
-	if !errors.As(err, &usage) || usage.command == "" {
+	if !errors.As(err, &usage) || usage.code != codeUnknownCommand {
 		return path
 	}
 	unknown := usage.command
