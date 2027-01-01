@@ -2,17 +2,21 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/api"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/auth"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/bug"
 	"github.com/Flagsmith/flagsmith-cli/v2/internal/config"
+	"github.com/Flagsmith/flagsmith-cli/v2/internal/errcode"
 )
 
 func TestHintFor(t *testing.T) {
@@ -156,7 +160,8 @@ func TestEveryCommandHasExamples(t *testing.T) {
 			case "help", "completion":
 				continue
 			}
-			if sub.Runnable() && !sub.Hidden && sub.Example == "" {
+			// A group's own action is its help.
+			if sub.Runnable() && !sub.HasSubCommands() && !sub.Hidden && sub.Example == "" {
 				missing = append(missing, sub.CommandPath())
 			}
 			walk(sub)
@@ -190,5 +195,65 @@ func TestUsageErrorsPrintUsage(t *testing.T) {
 	t.Run("unknown flag", func(t *testing.T) {
 		out, err := run("", "flag", "list", "--bogus")
 		assertUsage(t, out, err)
+	})
+}
+
+func TestUnknownCommands(t *testing.T) {
+	t.Run("every command with subcommands rejects one it doesn't have", func(t *testing.T) {
+		prepare()
+		var walk func(c *cobra.Command)
+		walk = func(c *cobra.Command) {
+			if c.HasSubCommands() {
+				t.Run(c.CommandPath(), func(t *testing.T) {
+					// Given
+					args := append(strings.Fields(strings.TrimPrefix(c.CommandPath(), rootCmd.Name())), "nope", "extra")
+
+					// When
+					out, err := run("", args...)
+
+					// Then
+					var usage *usageError
+					require.ErrorAs(t, err, &usage, "a usage error: exit 2")
+					assert.Equal(t, "unknown_command", errcode.Of(err))
+					assert.Contains(t, out, fmt.Sprintf("unknown command %q for %q", "nope", c.CommandPath()))
+					if !c.Hidden {
+						assert.Contains(t, out, cmp.Or(c.Long, c.Short), "its help, as before it was an error")
+						assert.Contains(t, out, "Usage:")
+					}
+				})
+			}
+			for _, sub := range c.Commands() {
+				walk(sub)
+			}
+		}
+		walk(rootCmd)
+	})
+
+	t.Run("the help goes to stderr, with suggestions", func(t *testing.T) {
+		// When
+		out, errOut := runProcess(t, "flags")
+
+		// Then
+		assert.Empty(t, out)
+		assert.Contains(t, errOut, "Did you mean this?\n\tflag")
+		assert.Contains(t, errOut, "Available Commands:")
+	})
+
+	t.Run("a group on its own still shows its help", func(t *testing.T) {
+		// When
+		out, err := run("", "flag")
+
+		// Then
+		require.NoError(t, err)
+		assert.Contains(t, out, "Available Commands:")
+	})
+
+	t.Run("help for an unknown command is an unknown topic", func(t *testing.T) {
+		// When
+		out, err := run("", "help", "flag", "nope")
+
+		// Then
+		require.NoError(t, err)
+		assert.Contains(t, out, "Unknown help topic")
 	})
 }

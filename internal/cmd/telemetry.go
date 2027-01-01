@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -73,7 +75,7 @@ func recordCommand(cmd *cobra.Command, err error, code int, start time.Time, req
 		InstallationID: id,
 		Start:          start,
 		Duration:       time.Since(start),
-		Command:        strings.TrimPrefix(strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()), " "),
+		Command:        recordedCommand(cmd, err),
 		Flags:          flags,
 		OutputFormat:   outputFormat(cmd),
 		OutputSize:     stdout.n,
@@ -96,6 +98,25 @@ func outputFormat(cmd *cobra.Command) string {
 		return "json"
 	}
 	return "text"
+}
+
+// commandWord is what may be recorded of a command the CLI doesn't have: a
+// word, never a value meant as an argument, such as a key.
+var commandWord = regexp.MustCompile(`^[A-Za-z_-]{1,23}$`)
+
+// recordedCommand is the command path without "flagsmith", and the command it
+// couldn't find, if that's how it failed.
+func recordedCommand(cmd *cobra.Command, err error) string {
+	path := strings.TrimPrefix(strings.TrimPrefix(cmd.CommandPath(), rootCmd.Name()), " ")
+	var usage *usageError
+	if !errors.As(err, &usage) || usage.code != codeUnknownCommand {
+		return path
+	}
+	unknown := usage.command
+	if !commandWord.MatchString(unknown) {
+		unknown = "(unrecognised)"
+	}
+	return strings.TrimPrefix(path+" "+unknown, " ")
 }
 
 // apiDeployment is whether the Admin API in play is Flagsmith's SaaS: the one

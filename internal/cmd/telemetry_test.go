@@ -323,6 +323,36 @@ func TestRecordsUsageErrors(t *testing.T) {
 	assert.NotContains(t, e, "flagsmith.organisation.id")
 }
 
+func TestRecordsUnknownCommands(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"nope", "extra"}, "nope"},
+		{[]string{"flag", "nope", "extra"}, "flag nope"},
+		{[]string{"ser.abc"}, "(unrecognised)"},
+		{[]string{"flag", "abc123"}, "flag (unrecognised)"},
+		{[]string{"flag", ""}, "flag (unrecognised)"},
+		{[]string{"flag", "Not_A-word"}, "flag Not_A-word"},
+	} {
+		t.Run(fmt.Sprintf("%q", tc.args), func(t *testing.T) {
+			// Given
+			enableRecording(t)
+
+			// When
+			_, err := run("", tc.args...)
+
+			// Then
+			require.Error(t, err)
+			events := recorded(t)
+			require.Len(t, events, 1)
+			assert.Equal(t, tc.want, events[0]["flagsmith.cli.command"], "the first command it doesn't have, if it looks like one")
+			assert.Equal(t, "unknown_command", events[0]["flagsmith.cli.error.code"])
+			assert.Equal(t, 2.0, events[0]["process.exit.code"])
+		})
+	}
+}
+
 func TestRecordsAConfiguredAPI(t *testing.T) {
 	// Given
 	enableRecording(t)

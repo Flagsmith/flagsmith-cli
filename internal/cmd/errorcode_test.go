@@ -119,6 +119,7 @@ func TestErrorCodeOfParseFailures(t *testing.T) {
 		"unknown_flag":       {"self", "config", "--nope"},
 		"missing_flag_value": {"self", "config", "--jq"},
 		"invalid_args":       {"self", "config", "extra"},
+		"unknown_command":    {"self", "nope"},
 	} {
 		t.Run(want, func(t *testing.T) {
 			// When

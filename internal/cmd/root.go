@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -113,6 +115,8 @@ func outputOpts() output.Options {
 type usageError struct {
 	msg  string
 	code string
+	// command is the command an unknown_command error couldn't find.
+	command string
 }
 
 func (e *usageError) Error() string { return e.msg }
@@ -132,6 +136,9 @@ const (
 	// codeMissingInput is input a command needs and wasn't given: nothing to
 	// update, no TTY to prompt on.
 	codeMissingInput = "missing_input"
+	// codeUnknownCommand is a command, or a subcommand of a group, the CLI
+	// doesn't have.
+	codeUnknownCommand = "unknown_command"
 )
 
 // usageErrorf is a usage error of arguments and flags that don't fit together.
@@ -166,6 +173,19 @@ func flagUsageError(err error) error {
 		code = codeInvalidValue
 	}
 	return &usageError{msg: err.Error(), code: code}
+}
+
+// unknownCommand is the Args check of a command with subcommands: an argument
+// is a subcommand it doesn't have.
+func unknownCommand(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	msg := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
+		msg += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+	}
+	return &usageError{msg: msg, code: codeUnknownCommand, command: args[0]}
 }
 
 // argsUsageError is a positional-argument failure from cobra: the wrong
@@ -236,9 +256,9 @@ func nudgeInit(cmd *cobra.Command) bool {
 	return true
 }
 
-// Root returns the command tree for cmd/docgen
+// Root returns the command tree for cmd/docgen, as documented: unprepared, so
+// groups are documented as groups.
 func Root() *cobra.Command {
-	prepare()
 	return rootCmd
 }
 
@@ -312,6 +332,10 @@ func reportError(cmd *cobra.Command, err error) int {
 		// the `flag create` redirect, which has no real usage to show. Still
 		// exit 2: it's incorrect input.
 		if !cmd.Hidden {
+			// The help an unknown subcommand showed before it was an error.
+			if usage.code == codeUnknownCommand {
+				fmt.Fprintf(errOut, "\n%s\n\n", strings.TrimRightFunc(cmp.Or(cmd.Long, cmd.Short), unicode.IsSpace))
+			}
 			fmt.Fprint(errOut, cmd.UsageString())
 		}
 		return 2
@@ -321,16 +345,53 @@ func reportError(cmd *cobra.Command, err error) int {
 
 // prepare wires up one-time behaviour that must see every registered command:
 // incorrect positional-argument counts become usageErrors, so cobra's own
-// arg-validation failures behave like every other usage error.
+// arg-validation failures behave like every other usage error, and every
+// command with subcommands rejects one it doesn't have.
 // Idempotent — safe to call before each invocation.
 var prepareOnce sync.Once
 
 func prepare() {
-	prepareOnce.Do(func() { usageArgs(rootCmd) })
+	prepareOnce.Do(func() {
+		// cobra adds these as it executes; now, so they're prepared too.
+		rootCmd.InitDefaultHelpCmd()
+		rootCmd.InitDefaultCompletionCmd()
+		usageArgs(rootCmd)
+		unknownHelpTopics()
+	})
+}
+
+// unknownHelpTopics keeps `help <unknown>` an unknown topic: cobra's help
+// command takes one from the root's Args check failing, which it no longer
+// does.
+func unknownHelpTopics() {
+	for _, help := range rootCmd.Commands() {
+		if help.Name() != "help" {
+			continue
+		}
+		show := help.Run
+		help.Run = func(c *cobra.Command, args []string) {
+			if target, rest, _ := c.Root().Find(args); target.HasSubCommands() && unknownCommand(target, rest) != nil {
+				c.Printf("Unknown help topic %#q\n", args)
+				cobra.CheckErr(c.Root().Usage())
+				return
+			}
+			show(c, args)
+		}
+	}
 }
 
 func usageArgs(cmd *cobra.Command) {
-	if inner := cmd.Args; inner != nil {
+	switch {
+	case cmd.HasSubCommands():
+		cmd.Args = unknownCommand
+		// cobra's default, which only its own unknown-command check applies.
+		cmd.SuggestionsMinimumDistance = 2
+		// Run on its own, a group still shows its help.
+		if !cmd.Runnable() {
+			cmd.RunE = func(c *cobra.Command, _ []string) error { return c.Help() }
+		}
+	case cmd.Args != nil:
+		inner := cmd.Args
 		cmd.Args = func(c *cobra.Command, args []string) error {
 			if err := inner(c, args); err != nil {
 				return argsUsageError(err)
