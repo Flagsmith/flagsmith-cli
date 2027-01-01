@@ -194,7 +194,13 @@ not at all for five minutes after a failure, and never failing.`,
 		s := telemetrySettings()
 		hc := httpx.New(userAgent())
 		if telemetrySendBackground {
-			_ = telemetry.SendInBackground(cmd.Context(), s, hc, telemetry.Linger)
+			linger := telemetry.Linger
+			// CI steps rarely follow each other quickly, and a lingering sender
+			// holds up the send that ends a job.
+			if os.Getenv("CI") != "" {
+				linger = 0
+			}
+			_ = telemetry.SendInBackground(cmd.Context(), s, hc, linger)
 			return nil
 		}
 		n, err := telemetry.Send(cmd.Context(), s, hc)
